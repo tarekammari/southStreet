@@ -27,7 +27,7 @@ import { versionLabel } from '@/lib/connect/version';
 import CallOverlay, { CallMini, type CallView } from './CallOverlay';
 import { usePipWindow } from './usePipWindow';
 import './connect.css';
-import { connectName } from '@/lib/brand';
+import { connectIcon, connectName } from '@/lib/brand';
 import { useBrand } from '@/components/social/useAgencyInfo';
 
 const LoginModal = dynamic(() => import('@/components/LoginModal'), { ssr: false });
@@ -80,14 +80,14 @@ function shortTime(ts: number) {
  * notification the server push would (رد / رفض), mark the app icon and blink the
  * window title until the call is picked up.
  */
-function ringWhileHidden(inc: { id: string; caller: { name: string } }, appName: string) {
+function ringWhileHidden(inc: { id: string; caller: { name: string } }, appName: string, icon: string) {
   void navigator.serviceWorker?.getRegistration('/connect').then((reg) =>
     reg?.showNotification(`📞 ${inc.caller.name}`, {
       body: `مكالمة صوتية واردة — ${appName}`,
       tag: `call-${inc.id}`,
       requireInteraction: true,
-      icon: '/icons/connect-192.png',
-      badge: '/icons/connect-192.png',
+      icon,
+      badge: icon,
       dir: 'rtl',
       lang: 'ar',
       data: { url: `/connect?call=${inc.id}`, callId: inc.id },
@@ -447,7 +447,7 @@ export default function ConnectApp() {
     } else if (nativePlatform() !== 'windows' && !androidInBackground()) {
       // On Windows the floating call card rings (and stays above every window).
       startTone('ring');
-      if (!nativePlatform() && document.visibilityState !== 'visible') ringWhileHidden(inc, connectName(brand));
+      if (!nativePlatform() && document.visibilityState !== 'visible') ringWhileHidden(inc, connectName(brand), connectIcon(brand));
     }
   }, [brand]);
 
@@ -753,7 +753,7 @@ export default function ConnectApp() {
       <div className="cn-app cn-login" dir="rtl">
         <div className="cn-login-card">
           <span className="cn-gate-icon is-stop"><Ban className="w-8 h-8" /></span>
-          <h1>تم إيقاف حسابك في SS Connect</h1>
+          <h1>تم إيقاف حسابك في {connectName(brand)}</h1>
           <p>{suspended.reason ? `السبب: ${suspended.reason}` : 'أوقفت إدارة الوكالة استعمالك للتطبيق مؤقتًا.'}</p>
           {suspended.untilTs ? <p>ينتهي الإيقاف {new Date(suspended.untilTs).toLocaleString('ar-DZ', { dateStyle: 'medium', timeStyle: 'short' })}.</p> : null}
           <p>للاستفسار تواصل مع الوكالة.</p>
@@ -767,7 +767,7 @@ export default function ConnectApp() {
     return (
       <div className="cn-app cn-login" dir="rtl">
         <div className="cn-login-card">
-          <img src="/icons/connect-192.png" alt="" />
+          <img src={connectIcon(brand)} alt="" />
           <h1>{connectName(brand)}</h1>
           {/* No install before sign-in: the app is for account holders only. */}
           <p>رسائل ومكالمات صوتية بين المعتمرين وفريق الوكالة. سجّل الدخول بحسابك في {brand.short_name} لاستعمال التطبيق وتثبيته.</p>
@@ -981,7 +981,7 @@ export default function ConnectApp() {
           />
         ) : (
           <div className="cn-welcome">
-            <img src="/icons/connect-192.png" alt="" />
+            <img src={connectIcon(brand)} alt="" />
             <h2>{connectName(brand)}</h2>
             <p>اختر محادثة أو جهة اتصال. الرسائل والمكالمات الصوتية بين المعتمرين وفريق الوكالة.</p>
             <small className="cn-version" dir="ltr">v{versionLabel()}</small>
@@ -1032,7 +1032,7 @@ export default function ConnectApp() {
         <div className="cn-sheet" role="dialog" aria-modal="true" aria-label="تسجيل الخروج" onClick={() => !loggingOut && setLogoutOpen(false)}>
           <div className="cn-sheet-card cn-logout" onClick={(e) => e.stopPropagation()}>
             <span className="cn-logout-icon" aria-hidden><LogOut className="w-6 h-6" /></span>
-            <h2>تسجيل الخروج من SS Connect؟</h2>
+            <h2>تسجيل الخروج من {connectName(brand)}؟</h2>
             <p className="cn-sheet-hint">لن تصلك الرسائل والمكالمات على هذا الجهاز حتى تسجّل الدخول من جديد. أجهزتك الأخرى تبقى متصلة.</p>
             <button type="button" className="cn-sheet-btn is-danger" disabled={loggingOut} onClick={() => void logout()}>
               {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />} تسجيل الخروج

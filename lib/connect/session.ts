@@ -24,7 +24,7 @@ export function connectSession(req: Request): { me: ConnectUser } | { error: Nex
   if (control?.suspended) {
     return {
       error: NextResponse.json(
-        { error: 'تم إيقاف حسابك في SS Connect', code: 'CONNECT_SUSPENDED', reason: control.reason, untilTs: control.untilTs },
+        { error: 'تم إيقاف حسابك في تطبيق التواصل', code: 'CONNECT_SUSPENDED', reason: control.reason, untilTs: control.untilTs },
         { status: 403 }
       ),
     };

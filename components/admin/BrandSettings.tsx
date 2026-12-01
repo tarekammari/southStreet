@@ -255,6 +255,7 @@ function ContactSection({ draft, set }: SectionProps) {
         <Text title="موقع الوكالة (النطاق)" hint="مثال: https://agency.example" value={draft.website} onChange={(v) => set('website', v)} ltr max={120} />
         <Text title="أوقات العمل" value={draft.opening_hours} onChange={(v) => set('opening_hours', v)} max={200} />
         <Text title="اسم المساعد الذكي" hint="يظهر في نافذة المحادثة وعلى واتساب، ويعرّف به المساعد نفسه" placeholder="صخر" value={draft.assistant_name} onChange={(v) => set('assistant_name', v)} max={40} />
+        <Text title="اسم تطبيق التواصل" hint="اسم تطبيق الرسائل والمكالمات في الموقع واللوحة والإشعارات (فارغ = الاسم اللاتيني + Connect)" placeholder={`${draft.name_latin || 'Agency'} Connect`} value={draft.connect_name} onChange={(v) => set('connect_name', v)} ltr max={40} />
       </Grid>
     </Card>
   );

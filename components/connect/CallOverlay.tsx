@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Lock, Maximize2, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, ShieldAlert, Volume1, Volume2 } from 'lucide-react';
 import type { CallPhase, CallQuality, CallSecurity } from '@/lib/connect/rtc';
-import { connectName } from '@/lib/brand';
+import { connectIcon, connectName } from '@/lib/brand';
 import { useBrand } from '@/components/social/useAgencyInfo';
 
 export type CallView = {
@@ -128,7 +128,7 @@ export default function CallOverlay({
           </button>
         ) : <span />}
         <span className="cn-call-brand">
-          <img src="/icons/connect-192.png" alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          <img src={connectIcon(brand)} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           {connectName(brand)}
         </span>
         {live && canPopOut && onPopOut ? (

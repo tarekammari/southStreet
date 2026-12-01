@@ -13,6 +13,8 @@ import {
   PhoneOff, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, Smartphone, Trash2, UserMinus, UserPlus, Users, X,
 } from 'lucide-react';
 import { authHeaders, jsonAuthHeaders } from '@/lib/api-client';
+import { connectIcon, connectName } from '@/lib/brand';
+import { useBrand } from '@/components/social/useAgencyInfo';
 import './connect-admin.css';
 
 type Tab = 'overview' | 'calls' | 'people' | 'groups' | 'broadcast' | 'settings' | 'audit';
@@ -149,6 +151,8 @@ function Switch({ on, onChange, label, hint, busy }: { on: boolean; onChange: (v
 /* ---------------- the page ---------------- */
 
 export default function ConnectAdmin() {
+  const brand = useBrand();
+  const app = connectName(brand);
   const [tab, setTab] = useState<Tab>('overview');
   const [denied, setDenied] = useState<'signin' | 'forbidden' | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -217,14 +221,14 @@ export default function ConnectAdmin() {
       <div className="ca-gate" dir="rtl">
         <div className="ca-gate-card">
           <span className="ca-gate-icon"><Shield className="w-8 h-8" /></span>
-          <h1>لوحة SS Connect</h1>
+          <h1>لوحة {app}</h1>
           {denied === 'signin' ? (
             <>
               <p>هذه اللوحة للمدير العام فقط. سجّل الدخول بكلمة المرور ومفتاح الأمان ثم عد إلى هذه الصفحة.</p>
               <a className="ca-btn is-main" href="/admin"><LogIn className="w-5 h-5" /> تسجيل الدخول</a>
             </>
           ) : (
-            <p>هذا الحساب لا يملك صلاحية لوحة SS Connect — هي للمدير العام فقط، بعد الدخول بمفتاح الأمان.</p>
+            <p>هذا الحساب لا يملك صلاحية لوحة {app} — هي للمدير العام فقط، بعد الدخول بمفتاح الأمان.</p>
           )}
           <button type="button" className="ca-btn" onClick={() => { setDenied(null); void loadOverview(); }}><RefreshCw className="w-4 h-4" /> إعادة المحاولة</button>
           <a className="ca-btn" href="/admin"><ArrowRight className="w-4 h-4" /> لوحة الإدارة الرئيسية</a>
@@ -237,9 +241,9 @@ export default function ConnectAdmin() {
     <div className="ca-app" dir="rtl">
       <aside className="ca-side">
         <div className="ca-brand">
-          <img src="/icons/connect-192.png" alt="" />
+          <img src={connectIcon(brand)} alt="" />
           <div>
-            <b>SS Connect</b>
+            <b>{app}</b>
             <small>غرفة التحكم</small>
           </div>
           <a href="/admin" className="ca-back-mini" title="العودة إلى لوحة الإدارة الرئيسية" aria-label="العودة إلى لوحة الإدارة الرئيسية"><ArrowRight className="w-5 h-5" /></a>
@@ -429,7 +433,7 @@ function PeopleTab({ people, run, reload }: { people: Person[] | null; run: Run;
         <Modal title={stop.kind === 'suspend' ? `إيقاف ${stop.p.name}` : `منع المكالمات عن ${stop.p.name}`} onClose={() => setStop(null)}>
           <p className="ca-p">
             {stop.kind === 'suspend'
-              ? 'لن يستطيع فتح SS Connect ولا المراسلة ولا الاتصال، وتنتهي مكالمته الجارية فورًا. يرى سبب الإيقاف.'
+              ? 'لن يستطيع فتح تطبيق التواصل ولا المراسلة ولا الاتصال، وتنتهي مكالمته الجارية فورًا. يرى سبب الإيقاف.'
               : 'يبقى يراسل لكنه لا يتصل ولا يُتصل به، وتنتهي مكالمته الجارية فورًا.'}
           </p>
           <label className="ca-field"><span>السبب (يظهر له)</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="مثال: إزعاج متكرر" /></label>

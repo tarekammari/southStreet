@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { agencyLabel, connectName, shortConnectName } from '@/lib/brand';
+import { agencyLabel, connectIcon, connectName, shortConnectName } from '@/lib/brand';
 import { getBrand } from '@/lib/brand-server';
 
 export function generateMetadata(): Metadata {
@@ -9,7 +9,7 @@ export function generateMetadata(): Metadata {
     description: `رسائل ومكالمات صوتية بين المعتمرين وفريق ${agencyLabel(brand)}.`,
     manifest: '/connect.webmanifest',
     appleWebApp: { capable: true, title: shortConnectName(brand), statusBarStyle: 'default' },
-    icons: { apple: '/icons/connect-180.png', icon: '/icons/connect-192.png' },
+    icons: { apple: connectIcon(brand, 180), icon: connectIcon(brand) },
     robots: { index: false, follow: false },
   };
 }

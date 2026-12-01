@@ -7,7 +7,7 @@ import { jsonAuthHeaders } from '@/lib/api-client';
 import { versionLabel } from '@/lib/connect/version';
 import RingtonePicker from './RingtonePicker';
 import { checkAppUpdate, downloadNewApp, nativePlatform, nativeStore, nativeVersion, onUpdateProgress, type UpdateCheck } from '@/lib/connect/native-bridge';
-import { connectName } from '@/lib/brand';
+import { connectIcon, connectName } from '@/lib/brand';
 import { useBrand } from '@/components/social/useAgencyInfo';
 
 const APP_VERSION = process.env.APP_VERSION || '';
@@ -100,7 +100,7 @@ export default function AboutSheet({
     <div className="cn-sheet" role="dialog" aria-modal="true" aria-label="حول التطبيق" onClick={onClose}>
       <div className="cn-sheet-card" onClick={(e) => e.stopPropagation()}>
         <header>
-          <img src="/icons/connect-192.png" alt="" />
+          <img src={connectIcon(brand)} alt="" />
           <div>
             <h2>{connectName(brand)}</h2>
             <small>الإصدار <bdi dir="ltr">{versionLabel()}</bdi></small>

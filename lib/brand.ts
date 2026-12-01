@@ -59,6 +59,8 @@ export type Brand = {
   opening_hours: string;
   /** Name of the AI assistant on the site, in chat and on WhatsApp («صخر» for South Street). */
   assistant_name: string;
+  /** Name of the agency's messenger app («Etaouabit Connect»); '' = «<latin name> Connect». */
+  connect_name: string;
   /** Other offices (the head office is address / city above). */
   branches: BrandBranch[];
   /** Other phone lines (the main one is phone above). */
@@ -102,6 +104,7 @@ export const DEFAULT_BRAND: Brand = {
   website: 'https://southstreet.dz',
   opening_hours: 'الأحد - الخميس: 08:30 صباحاً - 17:30 مساءً',
   assistant_name: 'صخر',
+  connect_name: '',
   branches: [],
   phones: [],
   social: EMPTY_SOCIAL,
@@ -113,14 +116,14 @@ export const BRAND_FIELDS: BrandField[] = [
   'agency_name', 'short_name', 'name_latin', 'legal_name', 'tagline', 'site_title', 'description',
   'logo_url', 'mark_url', 'favicon_url', 'og_image_url', 'hero_images', 'hero_start', 'primary_color', 'accent_color',
   'address', 'city', 'country', 'map_url', 'map_lat', 'map_lng',
-  'phone', 'whatsapp', 'emergency_phone', 'email', 'website', 'opening_hours', 'assistant_name',
+  'phone', 'whatsapp', 'emergency_phone', 'email', 'website', 'opening_hours', 'assistant_name', 'connect_name',
 ];
 
 /** Columns added to agency_settings for the brand (the others already existed). */
 export const BRAND_NEW_COLUMNS: (BrandField | BrandListField)[] = [
   'short_name', 'name_latin', 'tagline', 'site_title', 'logo_url', 'mark_url', 'favicon_url', 'og_image_url',
   'hero_images', 'primary_color', 'accent_color', 'map_url', 'map_lat', 'map_lng', 'branches', 'phones',
-  'assistant_name', 'hero_start',
+  'assistant_name', 'hero_start', 'connect_name',
 ];
 
 const clip = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -217,15 +220,24 @@ export function agencyLabel(brand: Pick<Brand, 'short_name'>): string {
   return `وكالة ${brand.short_name}`;
 }
 
-/** Name of the messenger app: «South Street Connect». */
-export function connectName(brand: Pick<Brand, 'name_latin'>): string {
-  return `${brand.name_latin} Connect`;
+/** Name of the messenger app: the agency's own («Etaouabit Connect»), else «South Street Connect». */
+export function connectName(brand: Pick<Brand, 'name_latin'> & Partial<Pick<Brand, 'connect_name'>>): string {
+  return brand.connect_name?.trim() || `${brand.name_latin} Connect`;
 }
 
-/** Short app name under the home-screen icon: «SS Connect». */
-export function shortConnectName(brand: Pick<Brand, 'name_latin'>): string {
+/** Short app name under the home-screen icon: the agency's own name, else «SS Connect». */
+export function shortConnectName(brand: Pick<Brand, 'name_latin'> & Partial<Pick<Brand, 'connect_name'>>): string {
+  if (brand.connect_name?.trim()) return brand.connect_name.trim();
   const initials = brand.name_latin.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase();
   return initials ? `${initials} Connect` : 'Connect';
+}
+
+/**
+ * Icon of the messenger app: South Street's Connect icon, or the agency's own
+ * mark, so another agency's Connect never shows South Street's icon.
+ */
+export function connectIcon(brand: Pick<Brand, 'short_name' | 'name_latin' | 'mark_url' | 'agency_name'>, size: 180 | 192 | 512 = 192): string {
+  return isDefaultBrand(brand) || !brand.mark_url ? `/icons/connect-${size}.png` : brand.mark_url;
 }
 
 /** Address on one line: street، city، country. */
@@ -326,6 +338,8 @@ export function rebrandText(text: string, brand: Brand): string {
     [fullAddress(d), fullAddress(brand)],
     [d.address, brand.address],
     [d.city, brand.city],
+    [connectName(d), connectName(brand)],
+    ['SS Connect', shortConnectName(brand)],
     [d.short_name, brand.short_name],
     ['سوث ستريت', brand.short_name],
     [d.name_latin.toUpperCase(), brand.name_latin.toUpperCase()],

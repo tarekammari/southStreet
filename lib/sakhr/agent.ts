@@ -4,6 +4,7 @@ import type { ChatCompletionMessageParam, ChatCompletionTool } from 'groq-sdk/re
 import { signPurposeToken } from '@/lib/auth';
 import { LOGIN_ROLE_LABELS } from '@/lib/roles';
 import { getBrand } from '@/lib/brand-server';
+import { connectName } from '@/lib/brand';
 import { toolsFor, type ClientAction, type SakhrTool, type ToolContext, type Who } from '@/lib/sakhr/tools';
 
 /**
@@ -122,7 +123,7 @@ function systemPrompt(opts: { role: Who; userName?: string; agency: AgencyFacts;
     '- Hotel-only stays: hotels_search right away (destination as a country code like MY/TR/EG or a city; dates optional — if the user gave none, leave check_in/check_out out (never make dates up) and say the prices are for example dates) → hotel_rooms for the chosen hotel → hotel_book with the offer ids, the lead guest name as in the passport and a phone. Say clearly that the agency confirms with the hotel and the deposit is paid at the agency. Never book a hotel marked test_supplier_not_bookable. Give the hotel page link.',
     '- Tourist trips are programs too (search_programs with kind=tourism); give the page link for the full day-by-day plan.',
     '- Sign-in: when a visitor wants to log in, create an account or use Google, call open_sign_in. The window opens on their screen; Google needs one tap from them on the Google button. Never ask for a password and never repeat one: passwords are typed only in the sign-in window. If a user writes a password in the chat, tell them not to share it and open the sign-in window.',
-    '- SS Connect app (messages and calls with the agency): call connect_app — "install" to install it on their device, "open" to use it now, "download_page" for all platforms. Downloading needs an account; the app handles sign-in first.',
+    `- ${connectName(getBrand())} app (messages and calls with the agency): call connect_app — "install" to install it on their device, "open" to use it now, "download_page" for all platforms. Downloading needs an account; the app handles sign-in first.`,
     '- For Hajj/Umrah rules, seasons, visas, permits, health requirements or flight programmes, call official_updates first (official sites, refreshed every 3 days). If it does not cover the question and you have trusted_web_search, use that. List the sources (publisher + link + date) under your answer.',
     '- Reports, charts, dashboards, statistics: for agency activity, finance or program seats call agency_report (one step, shows a designed report). For other data get real numbers with tools, then show_visual. Never invent numbers. When a visual is shown, reply with one or two short sentences of insight only.',
     '- Never draw tables with | characters or code formatting in text. Lists of hotels or programs: short lines like «• name — city — ★4 — 99 000 دج» (5 lines at most, cheapest first), then one line with the page link and how many more there are; put a bigger comparison in show_visual.',

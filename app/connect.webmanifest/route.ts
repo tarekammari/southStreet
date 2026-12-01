@@ -1,5 +1,5 @@
 import { getBrand } from '@/lib/brand-server';
-import { connectName, shortConnectName } from '@/lib/brand';
+import { connectIcon, connectName, isDefaultBrand, shortConnectName } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +20,14 @@ export function GET() {
     lang: 'ar',
     dir: 'rtl',
     categories: ['communication', 'travel'],
-    icons: [
-      { src: '/icons/connect-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icons/connect-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/icons/connect-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-    ],
+    // Another agency's app carries its own mark, never South Street's icon.
+    icons: isDefaultBrand(brand)
+      ? [
+          { src: '/icons/connect-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/connect-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icons/connect-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ]
+      : [{ src: connectIcon(brand, 512), sizes: '512x512', type: 'image/png', purpose: 'any' }],
   };
   return new Response(JSON.stringify(manifest), {
     headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },

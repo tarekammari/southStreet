@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { authHeaders } from '@/lib/api-client';
+import { useAgencyInfo } from '@/components/social/useAgencyInfo';
+import { connectIcon, connectName } from '@/lib/brand';
 
 type Live = { online: number; total: number; calls: number; groups: number };
 
@@ -13,6 +15,8 @@ type Live = { online: number; total: number; calls: number; groups: number };
  */
 export default function ConnectLaunchButton() {
   const [live, setLive] = useState<Live | null>(null);
+  const brand = useAgencyInfo();
+  const app = connectName(brand);
 
   useEffect(() => {
     let alive = true;
@@ -35,10 +39,10 @@ export default function ConnectLaunchButton() {
   }, []);
 
   return (
-    <a href="/connect-admin" className="inn-connect-launch" title="لوحة SS Connect">
-      <img src="/icons/connect-192.png" alt="" className="inn-connect-launch-icon" />
+    <a href="/connect-admin" className="inn-connect-launch" title={`لوحة ${app}`}>
+      <img src={connectIcon(brand)} alt="" className="inn-connect-launch-icon" />
       <span className="inn-side-label inn-connect-launch-text">
-        <b>لوحة SS Connect</b>
+        <b>لوحة {app}</b>
         <small>
           {live ? (
             <>

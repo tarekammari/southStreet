@@ -1,4 +1,4 @@
-/* South Street Connect — service worker (scope /connect).
+/* Connect (the agency's messenger app) — service worker (scope /connect).
  * Notifications for new messages and incoming calls. A call notification is
  * re-sent by the server every few seconds while it rings (sound + vibration,
  * like a phone), with "رد" / "رفض" buttons; "رفض" declines without opening the
@@ -46,7 +46,7 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'South Street Connect', body: event.data ? event.data.text() : '' };
+    data = { title: 'Connect', body: event.data ? event.data.text() : '' };
   }
 
   // If the app is open and visible, it rings by itself: no notification needed for messages.
@@ -59,8 +59,8 @@ self.addEventListener('push', (event) => {
       return self.registration.showNotification(data.title || 'مكالمة فائتة', {
         body: data.body || '',
         tag: `${data.tag}-missed`,
-        icon: '/icons/connect-192.png',
-        badge: '/icons/connect-192.png',
+        icon: data.icon || '/icons/connect-192.png',
+        badge: data.icon || '/icons/connect-192.png',
         dir: 'rtl',
         lang: 'ar',
         data: { url: data.url || '/connect' },
@@ -76,8 +76,8 @@ self.addEventListener('push', (event) => {
         silent: false,
         vibrate: [700, 300, 700, 300, 700, 300, 700, 300, 700],
         timestamp: Date.now(),
-        icon: '/icons/connect-192.png',
-        badge: '/icons/connect-192.png',
+        icon: data.icon || '/icons/connect-192.png',
+        badge: data.icon || '/icons/connect-192.png',
         dir: 'rtl',
         lang: 'ar',
         actions: [
@@ -98,13 +98,13 @@ self.addEventListener('push', (event) => {
       }).catch(() => undefined);
     }
     if (visible) return undefined;
-    return self.registration.showNotification(data.title || 'South Street Connect', {
+    return self.registration.showNotification(data.title || data.app || 'Connect', {
       body: data.body || '',
       tag: data.tag || 'ss-connect',
       renotify: true,
       vibrate: [120],
-      icon: '/icons/connect-192.png',
-      badge: '/icons/connect-192.png',
+      icon: data.icon || '/icons/connect-192.png',
+      badge: data.icon || '/icons/connect-192.png',
       dir: 'rtl',
       lang: 'ar',
       data: { url: data.url || '/connect' },

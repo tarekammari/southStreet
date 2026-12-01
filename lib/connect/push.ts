@@ -9,6 +9,7 @@ import webpush from 'web-push';
 import { dropPush, pushTargets } from './store';
 import { fcmReady, sendFcm } from './fcm';
 import { getBrand } from '../brand-server';
+import { connectIcon, connectName } from '../brand';
 
 let configured: boolean | null = null;
 
@@ -60,7 +61,10 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
       // A web notice that the call was answered elsewhere is not needed.
       if (payload.kind === 'call-end' && payload.outcome === 'answered') return;
       try {
-        await webpush.sendNotification(t.subscription, JSON.stringify(payload), {
+        // The browser notification carries this agency's app name and icon (the service worker is shared code).
+        const brand = getBrand();
+        const web = { ...payload, app: connectName(brand), icon: connectIcon(brand) };
+        await webpush.sendNotification(t.subscription, JSON.stringify(web), {
           TTL: payload.kind === 'call' ? 45 : payload.kind === 'call-end' ? 120 : 3600,
           urgency: payload.kind === 'call' ? 'high' : 'normal',
         });

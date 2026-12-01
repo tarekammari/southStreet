@@ -20,6 +20,8 @@ export type BrandProfile = {
   tagline?: string;
   /** Name of the AI assistant («Aaref»); none = «صخر». */
   assistantName?: string;
+  /** Name of the messenger app («Etaouabit Connect»); none = «<latin name> Connect». */
+  connectName?: string;
   logo?: string;
   /** A small square mark (the emblem without the text) for the menu bar and the browser tab; none = the logo. */
   mark?: string;
@@ -105,6 +107,7 @@ export function profileToBrand(p: BrandProfile, asset: (rel: string) => string):
   set('name_latin', p.name?.latin);
   set('tagline', p.tagline);
   set('assistant_name', p.assistantName);
+  set('connect_name', p.connectName);
   set('primary_color', color(p.colors?.primary));
   set('accent_color', color(p.colors?.accent));
   set('address', p.headquarters?.address);
@@ -157,7 +160,7 @@ export function profileToBrand(p: BrandProfile, asset: (rel: string) => string):
     .filter((b) => b.city || b.address);
 
   // Fields the profile does not know are cleared, not left as South Street's.
-  for (const key of ['legal_name', 'site_title', 'description', 'map_url', 'map_lat', 'map_lng', 'emergency_phone', 'opening_hours'] as BrandField[]) {
+  for (const key of ['legal_name', 'site_title', 'description', 'map_url', 'map_lat', 'map_lng', 'emergency_phone', 'opening_hours', 'connect_name'] as BrandField[]) {
     if (!(key in values)) values[key] = '';
   }
   if (!values.website) values.website = '';
