@@ -21,6 +21,8 @@ export type BrandProfile = {
   /** Name of the AI assistant («Aaref»); none = «صخر». */
   assistantName?: string;
   logo?: string;
+  /** A small square mark (the emblem without the text) for the menu bar and the browser tab; none = the logo. */
+  mark?: string;
   colors?: { primary?: string; accent?: string };
   /** lat / lng: the office on the map (About page); mapUrl: a link to open it (Google Maps if none). */
   headquarters?: { address?: string; city?: string; country?: string; lat?: number | string; lng?: number | string; mapUrl?: string };
@@ -78,7 +80,7 @@ const text = (v?: string) => String(v || '').trim();
 
 /** Relative asset paths named in a profile (no absolute paths, no ".."). */
 export function profileAssets(p: BrandProfile): string[] {
-  const list = [p.logo, p.images?.hero, ...(p.images?.programs || []), ...(p.images?.gallery || [])].map(text).filter(Boolean);
+  const list = [p.logo, p.mark, p.images?.hero, ...(p.images?.programs || []), ...(p.images?.gallery || [])].map(text).filter(Boolean);
   return [...new Set(list)].filter((rel) => !rel.startsWith('/') && !rel.includes('..') && !/^[a-z]+:/i.test(rel));
 }
 
@@ -127,6 +129,11 @@ export function profileToBrand(p: BrandProfile, asset: (rel: string) => string):
     values.mark_url = logo;
     values.favicon_url = logo;
     values.og_image_url = logo;
+  }
+  const mark = p.mark ? asset(p.mark) : '';
+  if (mark) {
+    values.mark_url = mark;
+    values.favicon_url = mark;
   }
   const hero = [p.images?.hero, ...(p.images?.programs || []), ...(p.images?.gallery || [])].map((rel) => (rel ? asset(rel) : '')).filter(Boolean);
   if (hero.length) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { preload } from 'react-dom';
 import { CalligraphyRing, IslamicPattern, IslamicRosette } from '@/components/about/IslamicOrnament';
 import { useAgencyInfo } from '@/components/social/useAgencyInfo';
@@ -96,6 +96,35 @@ export default function AgencyHero({
   // after the stylesheet (it was arriving late, so the name appeared in a plain font first).
   preload('/fonts/aref-ruqaa-ink-arabic-700.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
 
+  // A long agency name stays on one line: the font shrinks to the width (phones), down to
+  // 22px; only a name that still does not fit then wraps.
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+  useIsoLayoutEffect(() => {
+    const el = nameRef.current;
+    const wrap = el?.closest<HTMLElement>('.gc-hero-in');
+    const line = el?.parentElement;
+    if (!el || !wrap || !line) return;
+    const fit = () => {
+      el.style.fontSize = '';
+      el.style.whiteSpace = 'nowrap';
+      const box = getComputedStyle(wrap);
+      const pad = getComputedStyle(line);
+      // The screen width bounds it too: the box itself can grow with an unwrapped name.
+      const room = Math.min(wrap.clientWidth, document.documentElement.clientWidth) - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight) - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+      const width = el.scrollWidth;
+      if (room <= 0 || width <= room) return;
+      const size = (parseFloat(getComputedStyle(el).fontSize) * room) / width;
+      el.style.fontSize = `${Math.max(22, Math.floor(size))}px`;
+      if (size < 22) el.style.whiteSpace = 'normal';
+    };
+    fit();
+    document.fonts?.ready.then(fit).catch(() => {});
+    const ro = new ResizeObserver(fit);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [name]);
+
   // Pause the hero's loops while it is off screen (no work for animations nobody sees).
   const heroRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -119,7 +148,7 @@ export default function AgencyHero({
         {title ? <h1 className="sr-only">{title} — {shortAgencyName(name)}</h1> : null}
         {/* The agency name in calligraphy, written in from right to left, with small ornaments. */}
         <p className="gc-callig" aria-label={shortAgencyName(name)}>
-          <span className="gc-callig-text" aria-hidden>{calligraphyName(name)}</span>
+          <span ref={nameRef} className="gc-callig-text" aria-hidden>{calligraphyName(name)}</span>
           <i className="gc-orn is-v1" aria-hidden />
           <i className="gc-orn is-v2" aria-hidden />
           <i className="gc-orn is-v3" aria-hidden />
