@@ -4628,6 +4628,9 @@ body.modal-open .sakhr-panel-shell {
   z-index: 4;
 }
 
+/* The front album photo opens the full-screen viewer. */
+.hero-album-cover.is-front { cursor: zoom-in; }
+
 .hero-album-cover .hero-postcard-photo-wrap {
   border-radius: 6px 6px 0 0;
 }

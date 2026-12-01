@@ -13,6 +13,7 @@ import { socialProfiles } from '@/lib/social';
 import { useAgencyInfo } from '@/components/social/useAgencyInfo';
 import { brandHeroImages, heroStartIndex } from '@/lib/brand';
 import { photoProps } from '@/lib/destination-photos';
+import PhotoLightbox from '@/components/PhotoLightbox';
 import { SOCIAL_ICON } from '@/components/social/SocialIcons';
 import { PROGRAM_KIND_LABEL, ProgramKind, programImages, programKind, tripGallery, type TripPhoto } from '@/lib/program-display';
 
@@ -118,10 +119,8 @@ function offerHref(offer: HeroOffer): string {
 /** Default postcards: the agency's own hero photos («هوية الوكالة») or the built-in Makkah ones. */
 function brandPostcards(photos: string[]): readonly Postcard[] {
   if (!photos.length) return POSTCARDS;
-  return photos.map((src, i) => {
-    const base = POSTCARDS[i % POSTCARDS.length];
-    return { ...base, src, alt: `${base.place} — صورة ${i + 1}` };
-  });
+  // The agency's own photos (buses, groups, posters): no made-up place label on them.
+  return photos.map((src, i) => ({ src, alt: `صورة ${i + 1}`, place: '', line: '' }));
 }
 
 function offerPostcards(offer: HeroOffer | null | undefined, photos: string[]): readonly Postcard[] {
@@ -526,6 +525,8 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
   const dragStartT = useRef(0);
   /** True once the finger/mouse moved: the click that follows is not a tap. */
   const moved = useRef(false);
+  /** The card the finger/mouse went down on (the stage captures the pointer, so cards get no click). */
+  const downCard = useRef<{ index: number; front: boolean } | null>(null);
   const shiftRef = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -533,6 +534,8 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
   const [shift, setShift] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  /** The full-screen viewer, open on this photo (null = closed). */
+  const [viewing, setViewing] = useState<number | null>(null);
 
   useEffect(() => {
     shiftRef.current = shift;
@@ -595,7 +598,17 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointerId.current !== e.pointerId) return;
     pointerId.current = null;
+    const tapped = downCard.current;
+    downCard.current = null;
     if (e.type === 'pointercancel') return snapShift(0);
+    // A tap (no drag): open the front photo full screen, or bring a side photo to the front.
+    if (tapped && !moved.current && Math.abs(e.clientX - dragStartX.current) < 8) {
+      setShift(0);
+      setDragging(false);
+      if (tapped.front) setViewing(tapped.index);
+      else goTo(tapped.index);
+      return;
+    }
     if (e.pointerType === 'mouse') return snapShift(shiftRef.current);
     const dx = e.clientX - dragStartX.current;
     const velocity = dx / Math.max(1, performance.now() - dragStartT.current); // px per ms
@@ -607,7 +620,7 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
   const onCardActivate = (index: number, isFront: boolean) => {
     if (dragging || moved.current) return;
     if (isFront) {
-      if (isMobile) stepAlbum(-1);
+      setViewing(index);
       return;
     }
     goTo(index);
@@ -636,6 +649,8 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
             dragStartX.current = e.clientX;
             dragStartT.current = performance.now();
             moved.current = false;
+            const card = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
+            downCard.current = card ? { index: Number(card.dataset.card), front: card.classList.contains('is-front') } : null;
             setDragging(false);
             (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
           }}
@@ -670,8 +685,10 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
                 aria-hidden={!isFront}
                 role="button"
                 tabIndex={isVisible ? 0 : undefined}
-                aria-label={isFront ? `الصورة التالية بعد ${card.place}` : `عرض ${card.place}`}
-                onClick={() => onCardActivate(index, isFront)}
+                aria-label={isFront ? `تكبير ${card.place || card.alt}` : `عرض ${card.place || card.alt}`}
+                data-card={index}
+                // Pointer taps are handled on the stage (onPointerUp); this click is the keyboard / screen reader one.
+                onClick={(e) => { if (e.detail === 0) onCardActivate(index, isFront); }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -682,10 +699,12 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
                 <div className="hero-postcard-photo-wrap">
                   <img {...photoProps(card.src, '(max-width: 767px) 72vw, 440px')} alt={card.alt} className="hero-postcard-photo" draggable={false} loading="lazy" decoding="async" />
                 </div>
-                <div className="hero-album-label" dir="rtl">
-                  <p className="hero-postcard-place">{card.place}</p>
-                  <p className="hero-postcard-line">{card.line}</p>
-                </div>
+                {card.place ? (
+                  <div className="hero-album-label" dir="rtl">
+                    <p className="hero-postcard-place">{card.place}</p>
+                    <p className="hero-postcard-line">{card.line}</p>
+                  </div>
+                ) : null}
               </article>
             );
           })}
@@ -704,12 +723,19 @@ function PostcardCoverFlow({ cards, start = 0 }: { cards: readonly Postcard[]; s
           />
         ))}
         <span className="hero-postcard-hint hero-postcard-hint-idle">
-          {isMobile ? 'اسحب مع الإصبع بنفس الاتجاه' : 'حرّك المؤشر أو اسحب بنفس الاتجاه'}
+          {isMobile ? 'اسحب للتنقل، والمس الصورة لتكبيرها' : 'حرّك المؤشر أو اسحب، وانقر على الصورة لتكبيرها'}
         </span>
         <span className="hero-postcard-hint hero-postcard-hint-active">
           حرّك المؤشر أو اسحب بنفس الاتجاه
         </span>
       </div> : null}
+      {viewing !== null ? (
+        <PhotoLightbox
+          photos={cards.map((c) => ({ src: c.src, alt: c.alt, caption: [c.place, c.line].filter(Boolean).join(' — ') }))}
+          index={viewing}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
     </motion.div>
   );
 }
