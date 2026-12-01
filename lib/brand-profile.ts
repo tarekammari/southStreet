@@ -7,13 +7,18 @@
  * under toConfirmWithAgency) stay empty: nothing is invented.
  */
 import type { BrandBranch, BrandField, BrandPhone } from './brand';
+import { SOCIAL_LABELS } from './social';
+
+/** Social networks a profile can name (full https links). */
+export type ProfileSocialKey = keyof typeof SOCIAL_LABELS;
+export const PROFILE_SOCIAL_KEYS = Object.keys(SOCIAL_LABELS) as ProfileSocialKey[];
 
 export type BrandProfile = {
   slug?: string;
   suggestedHost?: string;
   name?: { ar?: string; latin?: string; short?: string };
   tagline?: string;
-  /** Name of the AI assistant («RAZZAG AI»); none = «صخر». */
+  /** Name of the AI assistant («Aaref»); none = «صخر». */
   assistantName?: string;
   logo?: string;
   colors?: { primary?: string; accent?: string };
@@ -23,6 +28,8 @@ export type BrandProfile = {
   phones?: { main?: string; whatsapp?: string | string[]; bookings?: string; other?: string[] };
   email?: string;
   website?: string;
+  /** Full https links (facebook, instagram, tiktok, youtube, telegram, x). Present → replaces all the site's links. */
+  social?: Partial<Record<ProfileSocialKey, string>>;
   services?: string[];
   destinations?: string[];
   departureAirports?: string[];
@@ -59,6 +66,8 @@ export type ProfileImport = {
   branches: BrandBranch[];
   phones: BrandPhone[];
   knowledge: BrandKnowledge[];
+  /** Every network's link ('' = none) when the profile has `social`; undefined leaves the site's links alone. */
+  social?: Record<ProfileSocialKey, string>;
   /** Relative asset paths the profile uses (logo, hero…), to upload / copy. */
   assets: string[];
 };
@@ -167,5 +176,16 @@ export function profileToBrand(p: BrandProfile, asset: (rel: string) => string):
     knowledge.push({ id: `brand_note_${i + 1}`, title: line.slice(0, 60), keywords: keywordsOf(line), text: line });
   });
 
-  return { values, branches, phones, knowledge, assets: profileAssets(p) };
+  let social: Record<ProfileSocialKey, string> | undefined;
+  if (p.social && typeof p.social === 'object') {
+    const links = p.social;
+    social = Object.fromEntries(
+      PROFILE_SOCIAL_KEYS.map((k) => {
+        const url = text(links[k]);
+        return [k, /^https:\/\//i.test(url) ? url : ''];
+      }),
+    ) as Record<ProfileSocialKey, string>;
+  }
+
+  return { values, branches, phones, knowledge, social, assets: profileAssets(p) };
 }

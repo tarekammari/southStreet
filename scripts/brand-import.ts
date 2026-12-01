@@ -105,12 +105,13 @@ function main() {
   };
 
   const result = profileToBrand(profile, asset);
-  const brand = saveBrand({ ...result.values, branches: result.branches, phones: result.phones, knowledge: result.knowledge });
+  const brand = saveBrand({ ...result.values, branches: result.branches, phones: result.phones, knowledge: result.knowledge, ...(result.social ? { social: result.social } : {}) });
 
   const program = importStarterProgram(profile, slug, asset);
 
   console.log(`Brand imported: ${brand.agency_name} (${brand.name_latin}) — ${brand.primary_color}`);
   console.log(`  ${result.branches.length} branches, ${result.phones.length} extra phones, ${result.knowledge.length} Sakhr answers, ${[...urls.values()].filter(Boolean).length} images`);
+  if (result.social) console.log(`  Social: ${Object.entries(result.social).filter(([, v]) => v).map(([k]) => k).join(', ') || 'none'}`);
   if (program) console.log(`  Programme: ${program}`);
   if (profile.toConfirmWithAgency?.length) {
     console.log('  Still to confirm with the agency (left empty):');

@@ -25,7 +25,7 @@ const STOP_WORDS = /(?:^|\s)(?:خلاص|خلص|ستوب|stop|وقف|اوقف|ت�
 
 /**
  * A short utterance such as «خلاص صخر», «stop sakhr» or just «خلاص». `assistant`
- * is the agency's own name for the assistant («RAZZAG AI»): its words count as the name too.
+ * is the agency's own name for the assistant («Aaref»): its words count as the name too.
  */
 export function isStopCommand(text: string, assistant = ''): boolean {
   const t = normalizeSpeech(text);

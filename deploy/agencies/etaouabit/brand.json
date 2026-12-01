@@ -1,0 +1,72 @@
+{
+  "slug": "etaouabit",
+  "suggestedHost": "etaouabit.1zayd1.tech",
+  "name": {
+    "ar": "وكالة الثوابت للسياحة والأسفار",
+    "latin": "Etaouabit Tourisme et Voyages",
+    "short": "Etaouabit"
+  },
+  "tagline": "أنت توكّل والثوابت تتكفّل",
+  "assistantName": "Aaref",
+  "secondaryTagline": "العمرة.. رحلة العمر مع اللي نحبهم",
+  "logo": "logo.png",
+  "colors": {
+    "primary": "#5b2a86",
+    "primaryDark": "#36174f",
+    "accent": "#c9a227",
+    "accentLight": "#f1d27a"
+  },
+  "headquarters": {
+    "address": "قرب شارع محمد خميستي (بجوار صيدلية بوسنينة)، الوادي 39000 — 9V65+V8W",
+    "city": "الوادي",
+    "country": "DZ",
+    "lat": 33.3622368,
+    "lng": 6.8583159,
+    "mapUrl": "https://www.google.com/maps/search/?api=1&query=%D9%88%D9%83%D8%A7%D9%84%D8%A9%20%D8%A7%D9%84%D8%AB%D9%88%D8%A7%D8%A8%D8%AA%20%D9%84%D9%84%D8%B3%D9%8A%D8%A7%D8%AD%D8%A9%20%D9%88%D8%A7%D9%84%D8%A3%D8%B3%D9%81%D8%A7%D8%B1&query_place_id=0x125911153c306047:0xc2076db0cd3de469"
+  },
+  "branches": [],
+  "phones": {
+    "main": "0697 40 06 27",
+    "whatsapp": ["0697 40 06 27"],
+    "other": ["0550 16 50 45"]
+  },
+  "email": "etauabittour@gmail.com",
+  "social": {
+    "facebook": "https://www.facebook.com/profile.php?id=100053360956272",
+    "instagram": "https://www.instagram.com/etaouabit_tour/",
+    "tiktok": "https://www.tiktok.com/@althawbit"
+  },
+  "services": [
+    "عمرة وحج ورحلات دينية",
+    "رحلات سياحية لمشاهدة معالم المدن",
+    "مرشدون يرافقون الأفواج في مكة والمدينة",
+    "حجز فنادق",
+    "حجز تذاكر طيران"
+  ],
+  "destinations": ["مكة المكرمة", "المدينة المنورة"],
+  "departureAirports": ["مطار قمار (الوادي)"],
+  "images": {
+    "hero": "images/umrah-poster.webp",
+    "programs": [],
+    "gallery": [
+      "images/kaaba-al-ahzab.webp",
+      "images/arafat-group.webp",
+      "images/madinah-guide.webp",
+      "images/bus-guide.webp",
+      "images/pilgrims-group.webp",
+      "images/bus-briefing.webp",
+      "images/bus-briefing-2.webp"
+    ],
+    "start": "images/umrah-poster.webp"
+  },
+  "knowledge": [
+    "وكالة الثوابت للسياحة والأسفار في الوادي: «أنت توكّل والثوابت تتكفّل». مرشدو الوكالة يرافقون المعتمرين في الحافلات وفي الحرمين، مع عناية خاصة بكبار السن.",
+    "للتواصل مع وكالة الثوابت: الهاتف 0697 40 06 27 أو 0550 16 50 45، البريد etauabittour@gmail.com، إنستغرام etaouabit_tour وتيك توك althawbit."
+  ],
+  "toConfirmWithAgency": [
+    "Which number is on WhatsApp: set to 0697 40 06 27 (the Facebook mobile number) until the agency says otherwise.",
+    "Opening hours: Google Maps says it opens at 8:00, Facebook says «مفتوح دائما» — left empty.",
+    "Street address in words: only the Google plus code 9V65+V8W near Mohamed Khemisti street is known.",
+    "Current Umrah programme (dates, price, hotels, seats): none in the images, so no programme is created."
+  ]
+}

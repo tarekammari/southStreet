@@ -382,7 +382,7 @@ async function importProfileFiles(files: File[]): Promise<{ patch: Partial<Draft
   }
   const result = profileToBrand(profile, (rel) => urls.get(rel) || '');
   return {
-    patch: { ...result.values, branches: result.branches, phones: result.phones, knowledge: result.knowledge },
+    patch: { ...result.values, branches: result.branches, phones: result.phones, knowledge: result.knowledge, ...(result.social ? { social: result.social } : {}) },
     toConfirm: profile.toConfirmWithAgency || [],
   };
 }
