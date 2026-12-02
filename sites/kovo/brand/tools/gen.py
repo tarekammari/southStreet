@@ -21,9 +21,12 @@ card = (f'<defs><filter id="s" x="-5%" y="-5%" width="110%" height="120%"><feDro
         f'<rect x="20" y="10" width="{CWD-40}" height="{CHT-40}" rx="110" fill="#fff" stroke="#e5e7eb" stroke-width="3" filter="url(#s)"/>'
         f'<g transform="translate({ox:.1f} {oy-5:.1f}) scale(1)">{comp}</g>')
 open(f'{out}/kovo-logo.svg', 'w').write(svg(f'0 0 {CWD} {CHT}', card))
-name = ' '.join(f'<tspan fill="{RED}" font-weight="600">{w[0]}</tspan>{w[1:]}' if w in ('Khaled','Okbaa','Voice','Over') else w for w in 'Khaled Okbaa Voice Over the Mountains'.split())
-full = card + f'<text x="{CWD/2}" y="{CHT + 70}" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="58" letter-spacing="1.5" fill="{INK}">{name}</text>'
-open(f'{out}/kovo-logo-full.svg', 'w').write(svg(f'0 0 {CWD} {CHT + 110}', full))
+FONT = "Century Gothic, Futura, Avenir Next, Segoe UI, Arial, sans-serif"
+BY, BH = CHT + 6, 200            # red name band under the card (outside it)
+full = (card + f'<rect x="{CWD/2 - 700}" y="{BY}" width="1400" height="{BH}" rx="44" fill="{RED}"/>'
+        f'<text x="{CWD/2}" y="{BY + 92}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="62" letter-spacing="10" fill="#fff">KHALED OKBAA VOICE OVER</text>'
+        f'<text x="{CWD/2}" y="{BY + 162}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="46" letter-spacing="16" fill="#fff">THE MOUNTAINS</text>')
+open(f'{out}/kovo-logo-full.svg', 'w').write(svg(f'0 0 {CWD} {BY + BH + 4}', full))
 # icon: red K on white, green call badge
 kd = g['letters'][0]
 nums = [float(v) for v in re.findall(r'-?\d+\.?\d*', kd)]; xs, ys = nums[0::2], nums[1::2]

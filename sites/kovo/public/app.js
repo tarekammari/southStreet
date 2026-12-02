@@ -80,7 +80,7 @@ function splashHide() {
   s.classList.add('out');
   setTimeout(() => s.remove(), 400);
 }
-const brandmark = (connected) => h('div', { class: 'brandmark' + (connected ? ' on' : '') },
+const brandmark = (connected, extra = '') => h('div', { class: 'brandmark' + (connected ? ' on' : '') + (extra ? ' ' + extra : '') },
   h('img', { class: 'dots', src: '/static/logo-dots.svg', alt: '' }), h('img', { class: 'solid', src: '/static/logo.svg', alt: 'KOVO' }));
 
 // ---------------------------------------------------------------- boot
@@ -341,7 +341,7 @@ function renderMain() {
       h('aside', { class: 'side' },
         h('header', { class: 'side-head' },
           h('button', { class: 'me', onclick: openSettings, 'aria-label': t('settings') }, avatar(st.me, 36)),
-          h('div', { class: 'brand' }, h('span', { class: 'logo sm' }), 'KOVO'),
+          h('div', { class: 'brand', 'aria-label': 'KOVO' }, h('span', { class: 'logo sm' }), brandmark(true, 'head')),
           h('button', { class: 'icon-btn', onclick: openAdd, title: t('add_contact'), 'aria-label': t('add_contact') }, icon('userplus')),
           h('button', { class: 'icon-btn', onclick: openSettings, title: t('settings'), 'aria-label': t('settings') }, icon('settings'))),
         h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search'), value: st.filter, oninput: (e) => { st.filter = e.target.value.toLowerCase(); renderList(); } })),
