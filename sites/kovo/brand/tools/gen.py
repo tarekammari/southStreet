@@ -22,8 +22,8 @@ card = (f'<defs><filter id="s" x="-5%" y="-5%" width="110%" height="120%"><feDro
         f'<g transform="translate({ox:.1f} {oy-5:.1f}) scale(1)">{comp}</g>')
 open(f'{out}/kovo-logo.svg', 'w').write(svg(f'0 0 {CWD} {CHT}', card))
 FONT = "Century Gothic, Futura, Avenir Next, Segoe UI, Arial, sans-serif"
-BY, BH = CHT + 8, 270            # red name band under the card (outside it)
-full = (card + f'<rect x="{ox - 6:.0f}" y="{BY}" width="{CW + 12:.0f}" height="{BH}" rx="56" fill="{RED}"/>'
+BY, BH = CHT + 8, 270            # green name band under the card, same width as the card (outside it)
+full = (card + f'<rect x="20" y="{BY}" width="{CWD - 40}" height="{BH}" rx="80" fill="{GREEN}"/>'
         f'<text x="{CWD/2}" y="{BY + 124}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="88" letter-spacing="15" fill="#fff">KHALED OKBAA VOICE OVER</text>'
         f'<text x="{CWD/2}" y="{BY + 220}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="64" letter-spacing="24" fill="#fff">THE MOUNTAINS</text>')
 open(f'{out}/kovo-logo-full.svg', 'w').write(svg(f'0 0 {CWD} {BY + BH + 4}', full))
