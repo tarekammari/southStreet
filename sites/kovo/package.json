@@ -1,0 +1,14 @@
+{
+  "name": "kovo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KOVO — end-to-end encrypted messages, voice and video calls. The server only keeps accounts and passes sealed envelopes.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "login-link": "node --disable-warning=ExperimentalWarning scripts/login-link.js"
+  }
+}

@@ -11,6 +11,20 @@
         "3001"
       ],
       "port": 3001
+    },
+    {
+      "name": "kovo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--disable-warning=ExperimentalWarning",
+        "sites/kovo/server.js"
+      ],
+      "port": 3400,
+      "env": {
+        "DEV_LOGIN": "1",
+        "SUPER_ADMIN_EMAILS": "owner@kovo.test",
+        "ADMIN_COUNTRIES": "DZ"
+      }
     }
   ]
 }

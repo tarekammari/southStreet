@@ -1,0 +1,44 @@
+# /etc/systemd/system/kovo.service — KOVO messaging (one Node process, no npm packages)
+[Unit]
+Description=KOVO private messaging and calls
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=kovo
+Group=kovo
+WorkingDirectory=/home/kovo/app
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning --env-file=/home/kovo/.env server.js
+Restart=always
+RestartSec=2
+Environment=NODE_ENV=production
+Environment=DATA_DIR=/var/lib/kovo
+MemoryMax=768M
+TasksMax=64
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+# Everything KOVO keeps is in /var/lib/kovo (database, encrypted files, IP→country data, daily backups).
+StateDirectory=kovo
+StateDirectoryMode=0750
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

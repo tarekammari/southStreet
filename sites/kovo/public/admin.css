@@ -1,0 +1,27 @@
+body { overflow: auto; }
+.adm { min-height: 100dvh; }
+.adm-top { display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.adm-top b { letter-spacing: .12em; } .adm-top .sp { flex: 1; }
+.adm-top small { color: var(--muted); }
+.adm-tabs { display: flex; gap: 4px; padding: 10px 16px 0; overflow-x: auto; }
+.adm-tabs button { padding: 8px 14px; border-radius: 10px; color: var(--muted); white-space: nowrap; }
+.adm-tabs button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.adm-body { padding: 16px; max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--panel); border-radius: 18px; padding: 16px; box-shadow: var(--shadow); }
+.tile small { color: var(--muted); font-size: 12.5px; } .tile b { display: block; font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile.warn b { color: var(--danger); }
+.card { background: var(--panel); border-radius: 18px; padding: 16px; box-shadow: var(--shadow); overflow-x: auto; }
+.card h3 { margin: 0 0 10px; font-size: 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td small { color: var(--muted); }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 12px; background: var(--panel-2); }
+.pill.bad { background: #fde8e8; color: #b42318; } .pill.ok { background: #e3f8ef; color: #0b7a55; }
+.gate { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.gate .welcome-card { gap: 12px; }
+.row-f { display: flex; gap: 8px; flex-wrap: wrap; }
+.row-f input { flex: 1; min-width: 180px; height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: var(--panel-2); }
+pre.out { background: var(--panel-2); padding: 12px; border-radius: 12px; max-height: 420px; overflow: auto; font-size: 12px; direction: ltr; }
+.evidence { white-space: pre-wrap; font-size: 12px; max-height: 160px; overflow: auto; background: var(--panel-2); padding: 8px; border-radius: 8px; margin-top: 6px; }
