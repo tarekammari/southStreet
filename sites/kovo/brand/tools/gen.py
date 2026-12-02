@@ -22,10 +22,10 @@ card = (f'<defs><filter id="s" x="-5%" y="-5%" width="110%" height="120%"><feDro
         f'<g transform="translate({ox:.1f} {oy-5:.1f}) scale(1)">{comp}</g>')
 open(f'{out}/kovo-logo.svg', 'w').write(svg(f'0 0 {CWD} {CHT}', card))
 FONT = "Century Gothic, Futura, Avenir Next, Segoe UI, Arial, sans-serif"
-BY, BH = CHT + 6, 200            # red name band under the card (outside it)
-full = (card + f'<rect x="{CWD/2 - 700}" y="{BY}" width="1400" height="{BH}" rx="44" fill="{RED}"/>'
-        f'<text x="{CWD/2}" y="{BY + 92}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="62" letter-spacing="10" fill="#fff">KHALED OKBAA VOICE OVER</text>'
-        f'<text x="{CWD/2}" y="{BY + 162}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="46" letter-spacing="16" fill="#fff">THE MOUNTAINS</text>')
+BY, BH = CHT + 8, 270            # red name band under the card (outside it)
+full = (card + f'<rect x="{ox - 6:.0f}" y="{BY}" width="{CW + 12:.0f}" height="{BH}" rx="56" fill="{RED}"/>'
+        f'<text x="{CWD/2}" y="{BY + 124}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="88" letter-spacing="15" fill="#fff">KHALED OKBAA VOICE OVER</text>'
+        f'<text x="{CWD/2}" y="{BY + 220}" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="64" letter-spacing="24" fill="#fff">THE MOUNTAINS</text>')
 open(f'{out}/kovo-logo-full.svg', 'w').write(svg(f'0 0 {CWD} {BY + BH + 4}', full))
 # icon: red K on white, green call badge
 kd = g['letters'][0]
