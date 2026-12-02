@@ -63,26 +63,48 @@ function avatar(u, size = 44) {
   return el;
 }
 
+// ---------------------------------------------------------------- splash
+// The logo is drawn in dots until the app reaches the server; then the dots become the solid logo.
+function splashConnected() {
+  const s = $('#splash');
+  if (!s || s.dataset.done) return;
+  s.dataset.done = '1';
+  s.firstElementChild.classList.add('on');
+  setTimeout(() => s.classList.add('out'), 700);
+  setTimeout(() => s.remove(), 1100);
+}
+function splashHide() {
+  const s = $('#splash');
+  if (!s || s.dataset.done) return;
+  s.dataset.done = '1';
+  s.classList.add('out');
+  setTimeout(() => s.remove(), 400);
+}
+const brandmark = (connected) => h('div', { class: 'brandmark' + (connected ? ' on' : '') },
+  h('img', { class: 'dots', src: '/static/logo-dots.svg', alt: '' }), h('img', { class: 'solid', src: '/static/logo.svg', alt: 'KOVO' }));
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   applyDir();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   let me;
   try { me = await api('/api/me'); } catch { return renderOffline(); }
-  if (!me.user) return renderLogin(me);
+  if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
-  if (me.user.terms_version < me.terms_version) return renderTerms(me.terms_version);
+  if (me.user.terms_version < me.terms_version) { renderTerms(me.terms_version); return splashConnected(); }
   await ensureDevice();
   for (const c of await S.allChats()) st.chats.set(c.id, c);
   await loadContacts();
   renderMain();
   connect();
+  setTimeout(splashHide, 5000);   // no live connection yet: open the app anyway; the header logo stays dotted
   const add = new URLSearchParams(location.search).get('add');
   if (add) { history.replaceState(null, '', '/'); addContact({ id: add }); }
 }
 
 function renderOffline() {
-  app().replaceChildren(h('div', { class: 'center' }, h('div', { class: 'logo big' }), h('p', {}, t('offline_banner'))));
+  splashHide();
+  app().replaceChildren(h('div', { class: 'center offline-screen' }, brandmark(false), h('p', { class: 'muted' }, t('offline_banner'))));
   setTimeout(boot, 3000);
 }
 
@@ -92,8 +114,7 @@ function renderLogin(me) {
     h('input', { name: 'email', type: 'email', placeholder: 'name@example.com', required: true }), h('button', { class: 'btn ghost' }, t('dev_signin'))) : null;
   app().replaceChildren(h('div', { class: 'welcome' },
     h('div', { class: 'welcome-card' },
-      h('div', { class: 'logo big' }),
-      h('h1', {}, 'KOVO'),
+      h('img', { class: 'wordmark', src: '/static/logo.svg', alt: 'KOVO' }),
       h('p', { class: 'muted' }, t('tagline')),
       err ? h('p', { class: 'error' }, err === 'disabled' ? 'Account disabled.' : 'Sign-in was cancelled. Try again.') : null,
       me.google ? h('a', { class: 'btn google', href: '/auth/google' }, h('span', { class: 'g' }), t('signin_google')) : null,
@@ -188,6 +209,7 @@ async function sendTo(peerId, kind, payload, { only, exclude, self = kind === 'm
 let es, queue = Promise.resolve(), acks = [], ackTimer;
 function connect() {
   es?.close();
+  setOnline(false);
   es = new EventSource('/api/stream?device=' + encodeURIComponent(st.device.id));
   es.addEventListener('open', () => setOnline(true));
   es.addEventListener('env', (e) => { const env = JSON.parse(e.data); queue = queue.then(() => receive(env)).catch((x) => console.warn(x)); });
@@ -207,8 +229,10 @@ function connect() {
 }
 function setOnline(on) {
   st.online = on;
-  document.body.classList.toggle('offline', !on);
+  document.body.classList.toggle('offline', !on);   // header logo turns to dots while there is no connection
+  if (on) splashConnected();
 }
+addEventListener('offline', () => setOnline(false));
 function ack(id) {
   acks.push(id);
   clearTimeout(ackTimer);
