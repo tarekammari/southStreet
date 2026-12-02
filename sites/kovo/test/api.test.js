@@ -151,6 +151,11 @@ test('usernames: search, request, accept, decline, invite link', async () => {
   assert.equal(found[0].id, mc.id);
   assert.equal(found[0].email, undefined);
   assert.equal(found[0].status, '');
+  // The directory: everyone (except me) with an empty filter; a filter also matches display names.
+  const everyone = (await d.call('/api/users/search?q=')).body;
+  assert.ok(everyone.users.length >= 2 && everyone.users.every((u) => u.id !== md.id && u.email === undefined));
+  assert.ok((await d.call('/api/users/search?q=elye')).body.users.some((u) => u.id === me_.id));
+  assert.equal((await d.call('/api/users/search?q=zzzz-nobody')).body.users.length, 0);
 
   // d sends a request: c sees it, nobody can write yet.
   const sent = await d.call('/api/contacts', { method: 'POST', body: { username: 'chafia.b' } });

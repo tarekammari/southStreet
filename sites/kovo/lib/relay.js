@@ -164,13 +164,19 @@ export function listContacts(ctx) {
   return { contacts: mine, requests };
 }
 
+// Everyone on KOVO, 30 at a time, filtered by username or name (empty filter = everyone).
+// Hidden: disabled accounts, accounts that have not finished signing up, and people who blocked me.
 export function searchUsers(ctx) {
   rateLimit('search:' + ctx.user.id, 120, 60_000);
-  const q = normalize(ctx.url.searchParams.get('q')).replace(/[^a-z0-9._]/g, '').slice(0, 20);
-  if (q.length < 3) return { users: [] };
-  const like = q.replace(/[_%\\]/g, (c) => '\\' + c) + '%';
-  const rows = all(`SELECT * FROM users WHERE disabled = 0 AND terms_version > 0 AND id != ? AND username IS NOT NULL
-    AND (username = ? OR username LIKE ? ESCAPE '\\') ORDER BY username = ? DESC, length(username), username LIMIT 10`, ctx.user.id, q, like, q);
+  const q = normalize(ctx.url.searchParams.get('q')).slice(0, 40);
+  const offset = int(ctx.url.searchParams.get('offset'), 0, 100_000), PAGE = 30;
+  const esc = (v) => v.replace(/[_%!]/g, (c) => '!' + c);
+  const rows = all(`SELECT u.* FROM users u WHERE u.disabled = 0 AND u.terms_version > 0 AND u.id != ? AND u.username IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM contacts b WHERE b.owner_id = u.id AND b.peer_id = ? AND b.blocked = 1)
+    AND (? = '' OR u.username LIKE ? ESCAPE '!' OR lower(u.name) LIKE ? ESCAPE '!')
+    ORDER BY u.username = ? DESC, u.username LIKE ? ESCAPE '!' DESC, lower(u.name) LIKE ? ESCAPE '!' DESC, lower(u.name), u.username
+    LIMIT ? OFFSET ?`,
+  ctx.user.id, ctx.user.id, q, '%' + esc(q) + '%', '%' + esc(q) + '%', q, esc(q) + '%', esc(q) + '%', PAGE + 1, offset);
   const rel = (id) => {
     const out = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', ctx.user.id, id);
     const inn = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', id, ctx.user.id);
@@ -179,7 +185,10 @@ export function searchUsers(ctx) {
     if (inn && !inn.blocked) return 'received';
     return '';
   };
-  return { users: rows.map((u) => ({ id: u.id, name: u.name, picture: u.picture, username: u.username, status: rel(u.id) })) };
+  return {
+    users: rows.slice(0, PAGE).map((u) => ({ id: u.id, name: u.name, picture: u.picture, username: u.username, status: rel(u.id) })),
+    more: rows.length > PAGE,
+  };
 }
 
 export function addContact(ctx, b) {

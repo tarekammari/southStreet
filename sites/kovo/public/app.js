@@ -3,6 +3,7 @@ import * as K from './kcrypto.js';
 import * as S from './store.js';
 import { Call } from './rtc.js';
 import { icon } from './icons.js';
+import { qrSvg } from './qr.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -136,6 +137,22 @@ function themePicker() {
   return wrap;
 }
 
+// ---------------------------------------------------------------- invite links (?add=<id>&k=<key>)
+// Opened before signing in (or before accepting the terms), the invite waits here for up to a day.
+function keepInvite() {
+  const qs = new URLSearchParams(location.search), id = qs.get('add');
+  if (!id) return;
+  try { localStorage.setItem('kovo-invite', JSON.stringify({ id: id.slice(0, 40), k: (qs.get('k') || '').slice(0, 16), ts: Date.now() })); } catch { /* ignore */ }
+  history.replaceState(null, '', '/');
+}
+function takeInvite() {
+  try {
+    const v = JSON.parse(localStorage.getItem('kovo-invite') || 'null');
+    localStorage.removeItem('kovo-invite');
+    return v && Date.now() - v.ts < 864e5 ? v : null;
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   applyDir();
@@ -143,6 +160,7 @@ async function boot() {
   let me;
   try { me = await api('/api/me'); } catch { return renderOffline(); }
   onVersion(me.build);
+  keepInvite();
   if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
   if (me.user.terms_version < me.terms_version) { renderTerms(me.terms_version); return splashConnected(); }
@@ -152,8 +170,8 @@ async function boot() {
   renderMain();
   connect();
   setTimeout(splashHide, 5000);   // no live connection yet: open the app anyway; the header logo stays dotted
-  const qs = new URLSearchParams(location.search), add = qs.get('add');
-  if (add) { history.replaceState(null, '', '/'); addContact({ id: add, invite: qs.get('k') || undefined }); }
+  const pend = takeInvite();
+  if (pend && pend.id !== st.me.id) addContact({ id: pend.id, invite: pend.k || undefined });
 }
 
 function renderOffline() {
@@ -762,7 +780,7 @@ function sheet(title, ...content) {
 }
 
 function openAdd() {
-  const input = h('input', { type: 'search', placeholder: t('find_ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: false, dir: 'ltr' });
+  const input = h('input', { type: 'search', placeholder: t('find_ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: false });
   const results = h('div', { class: 'found' });
   const msg = h('div', { class: 'add-msg' });
   const link = inviteLink();
@@ -776,7 +794,10 @@ function openAdd() {
       if (await addContact({ id: u.id })) w.close();
     } }, u.status === 'received' ? t('accept') : t('send_request'));
   };
-  const find = async () => {
+  const row = (u) => h('div', { class: 'row' }, avatar(u, 40),
+    h('div', { class: 'row-main' }, h('b', {}, u.name || u.username), h('small', { dir: 'ltr' }, '@' + u.username)), act(u));
+  // Everyone on KOVO, filtered as you type (by username or name); more on demand.
+  const find = async (offset = 0) => {
     const v = input.value.trim(), my = ++seq;
     msg.replaceChildren();
     if (isEmail(v)) {
@@ -787,25 +808,73 @@ function openAdd() {
       } }, icon('mail'), h('div', { class: 'row-main' }, h('b', {}, v), h('small', {}, t('send_request')))));
       return;
     }
-    if (v.replace(/^@/, '').length < 3) { results.replaceChildren(h('p', { class: 'muted small hint' }, t('find_hint'))); return; }
-    let users = [];
-    try { users = (await api('/api/users/search?q=' + encodeURIComponent(v))).users; } catch { /* offline */ }
+    let r = { users: [], more: false };
+    try { r = await api(`/api/users/search?q=${encodeURIComponent(v)}&offset=${offset}`); } catch { /* offline */ }
     if (my !== seq) return;
-    results.replaceChildren(...(users.length ? users.map((u) => h('div', { class: 'row' }, avatar(u, 40),
-      h('div', { class: 'row-main' }, h('b', {}, u.name || u.username), h('small', { dir: 'ltr' }, '@' + u.username)), act(u)))
-      : [h('p', { class: 'muted small hint' }, t('no_results'))]));
+    results.querySelector('.more')?.remove();
+    const rows = r.users.map(row);
+    if (r.more) rows.push(h('button', { class: 'btn ghost sm more', onclick: () => find(offset + r.users.length) }, t('show_more')));
+    if (offset) results.append(...rows);
+    else results.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small hint' }, v ? t('no_results') : t('nobody_yet'))]));
   };
-  input.oninput = () => { clearTimeout(timer); timer = setTimeout(find, 250); };
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => find(), 250); };
   const w = sheet(t('add_contact'),
+    h('div', { class: 'qr-actions' },
+      h('button', { class: 'btn ghost', onclick: () => { w.close(); openScan(); } }, icon('scan'), t('scan_qr')),
+      h('button', { class: 'btn ghost', onclick: () => { w.close(); showMyQr(); } }, icon('qr'), t('my_qr'))),
     h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); find(); } }, input),
-    results, msg,
-    h('div', { class: 'sec' }, t('your_username')),
-    h('div', { class: 'invite' }, h('code', { dir: 'ltr' }, at(st.me))),
+    msg, results,
     h('div', { class: 'sec' }, t('invite')),
     h('p', { class: 'muted small' }, t('invite_hint')),
     h('div', { class: 'invite' }, h('code', {}, link), shareBtn(link)));
   find();
   setTimeout(() => input.focus(), 50);
+}
+
+// My QR code: the invite link. Scanning it (in KOVO or with any camera app) adds us both ways.
+function showMyQr() {
+  const link = inviteLink();
+  const img = h('img', { class: 'qr', alt: 'QR', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(link)) });
+  sheet(t('my_qr'),
+    h('div', { class: 'qr-card' }, img, h('b', {}, st.me.name), h('small', { dir: 'ltr' }, at(st.me))),
+    h('p', { class: 'muted small center' }, t('qr_hint')),
+    h('div', { class: 'invite' }, shareBtn(link)));
+}
+
+// Scan someone's QR code with the camera (where the browser can read QR codes; otherwise the phone's camera app does it).
+async function openScan() {
+  const status = h('p', { class: 'muted small center' }, t('scan_hint'));
+  const video = h('video', { class: 'scan-video', playsinline: true, muted: true, autoplay: true });
+  const w = sheet(t('scan_qr'), h('div', { class: 'scan-box' }, video, h('i', { class: 'scan-frame' })), status);
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    video.parentElement.remove();
+    status.textContent = t('scan_unsupported');
+    return;
+  }
+  let stream, done = false;
+  const stop = () => { done = true; stream?.getTracks().forEach((tr) => tr.stop()); };
+  const close = w.close; w.close = () => { stop(); close(); };
+  new MutationObserver((_, o) => { if (!w.isConnected) { stop(); o.disconnect(); } }).observe(document.body, { childList: true });
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    video.srcObject = stream; await video.play();
+  } catch { status.textContent = t('scan_no_camera'); return; }
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  while (!done) {
+    await sleep(250);
+    let codes = [];
+    try { codes = await det.detect(video); } catch { /* frame not ready */ }
+    for (const c of codes) {
+      let u;
+      try { u = new URL(c.rawValue); } catch { continue; }
+      const id = u.searchParams.get('add');
+      if (u.origin !== location.origin || !id) { status.textContent = t('scan_not_kovo'); continue; }
+      stop(); w.close();
+      if (id === st.me.id) return toast(t('scan_self'));
+      await addContact({ id, invite: u.searchParams.get('k') || undefined });
+      return;
+    }
+  }
 }
 function shareBtn(link) {
   return h('button', { class: 'btn ghost', onclick: async () => {

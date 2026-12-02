@@ -1,6 +1,6 @@
 // KOVO service worker: the app shell opens instantly and offline; API calls always go to the network.
 const CACHE = 'kovo-__BUILD__';
-const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/i18n.js', '/static/kcrypto.js', '/static/store.js', '/static/rtc.js', '/static/icons.js'];
+const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/i18n.js', '/static/kcrypto.js', '/static/store.js', '/static/rtc.js', '/static/icons.js', '/static/qr.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
