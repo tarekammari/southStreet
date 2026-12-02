@@ -233,7 +233,8 @@ async function handle(req, res) {
     if (p === '/auth/dev') return auth.devLogin(ctx);
     if (p === '/auth/link') return auth.linkLogin(ctx);
     if (p === '/' || p === '/index.html') return serveFile(ctx, '/index');
-    if (p === '/admin' || p === '/terms' || p === '/privacy') return serveFile(ctx, p) || ctx.send(404, 'Not found');
+    if (p === '/privacy') return ctx.redirect('/terms', 301);   // the terms page holds the privacy policy
+    if (p === '/admin' || p === '/terms') return serveFile(ctx, p) || ctx.send(404, 'Not found');
     ctx.send(404, 'Not found', { 'content-type': 'text/plain' });
   } catch (e) {
     if (e instanceof HttpError) {
