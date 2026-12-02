@@ -83,12 +83,66 @@ function splashHide() {
 const brandmark = (connected, extra = '') => h('div', { class: 'brandmark' + (connected ? ' on' : '') + (extra ? ' ' + extra : '') },
   h('img', { class: 'dots', src: '/static/logo-dots.svg', alt: '' }), h('img', { class: 'solid', src: '/static/logo.svg', alt: 'KOVO' }));
 
+// ---------------------------------------------------------------- updates
+// Checked when the app is opened (and when it comes back to the screen after a while): the server says which
+// version it runs; if this page is older, it restarts on the new one while the logo shows, or offers a
+// "Restart" bar if you are already using it (never in the middle of a call).
+const PAGE_BUILD = document.querySelector('meta[name="kovo-build"]')?.content || '';
+function newerVersion(build) { return !!(build && PAGE_BUILD && !PAGE_BUILD.startsWith('__') && build !== PAGE_BUILD); }
+function onVersion(build) {
+  if (!newerVersion(build)) return;
+  navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+  let recent = 0;
+  try { recent = Number(sessionStorage.getItem('kovo-upd') || 0); } catch { /* ignore */ }
+  const s = $('#splash');
+  if (s && !s.dataset.done && !st.call && Date.now() - recent > 30_000) {
+    try { sessionStorage.setItem('kovo-upd', String(Date.now())); } catch { /* ignore */ }
+    location.reload();
+  } else showUpdateBar();
+}
+function registerWorker() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > 10 * 60_000) api('/api/me').then((m) => onVersion(m.build)).catch(() => {});
+});
+function showUpdateBar() {
+  if ($('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar', role: 'status' }, icon('download'), h('span', {}, t('update_ready')),
+    h('button', { class: 'btn primary sm', onclick: () => { if (st.call) return toast(t('update_after_call')); location.reload(); } }, t('update_now')),
+    h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => bar.remove() }, icon('x')));
+  document.body.append(bar);
+}
+
+// ---------------------------------------------------------------- appearance (light by default)
+const THEMES = ['light', 'dark', 'auto'];
+function themePref() { try { return localStorage.getItem('kovo-theme') || 'light'; } catch { return 'light'; } }
+function applyTheme(pref = themePref()) {
+  const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0d12' : '#ffffff');
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (themePref() === 'auto') applyTheme(); });
+applyTheme();
+function themePicker() {
+  const wrap = h('div', { class: 'langs' });
+  const draw = () => wrap.replaceChildren(...THEMES.map((k) => h('button', { class: k === themePref() ? 'on' : '', onclick: () => {
+    try { localStorage.setItem('kovo-theme', k); } catch { /* ignore */ }
+    applyTheme(k); draw();
+  } }, t('theme_' + k))));
+  draw();
+  return wrap;
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   applyDir();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  registerWorker();
   let me;
   try { me = await api('/api/me'); } catch { return renderOffline(); }
+  onVersion(me.build);
   if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
   if (me.user.terms_version < me.terms_version) { renderTerms(me.terms_version); return splashConnected(); }
@@ -756,6 +810,8 @@ async function openSettings() {
     h('label', { class: 'field-l' }, t('about'), about),
     h('button', { class: 'btn primary', onclick: async () => { const r = await api('/api/me', { method: 'PATCH', body: { name: name.value, about: about.value } }); st.me = r.user; toast(t('saved')); renderMain(); } }, t('save')),
     h('div', { class: 'sec' }, t('language')), langPicker(),
+    h('div', { class: 'sec' }, t('appearance')), themePicker(),
+    h('button', { class: 'menu-item', onclick: () => { try { kovoRing(); } catch { /* no audio */ } } }, icon('bell'), t('ring_test')),
     'Notification' in window && Notification.permission === 'default' ? h('button', { class: 'menu-item', onclick: (e) => { Notification.requestPermission(); e.currentTarget.remove(); } }, icon('bell'), 'Notifications') : null,
     h('div', { class: 'sec' }, t('devices')), devs,
     h('div', { class: 'sec' }, t('invite')), h('div', { class: 'invite' }, h('code', {}, `${location.origin}/?add=${st.me.id}`), shareBtn(`${location.origin}/?add=${st.me.id}`)),
@@ -781,27 +837,48 @@ function notify(title, body) {
 // ---------------------------------------------------------------- sounds (made on the device, nothing downloaded)
 let ac;
 const audioCtx = () => (ac ||= new (window.AudioContext || window.webkitAudioContext)());
-function tone(freqs, dur, gain = 0.08, at = 0) {
+function tone(freqs, dur, gain = 0.08, at = 0, type = 'sine') {
   const c = audioCtx(), t0 = c.currentTime + at;
   for (const f of freqs) {
     const o = c.createOscillator(), g = c.createGain();
-    o.type = 'sine'; o.frequency.value = f;
+    o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g).connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.05);
   }
 }
 function beep() { try { if (!document.hidden && st.active) return; tone([880], 0.12, 0.05); tone([1320], 0.18, 0.04, 0.1); } catch { /* no audio */ } }
+// A soft snare tap (filtered noise), for the KOVO ringtone.
+let noiseBuf;
+function snare(at, gain) {
+  const c = audioCtx(), t0 = c.currentTime + at;
+  if (!noiseBuf) {
+    noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 0.2), c.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  n.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.8;
+  g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+  n.connect(f).connect(g).connect(c.destination); n.start(t0); n.stop(t0 + 0.13);
+}
+// KOVO's own ringtone (an original tune, kept quiet): a light march-like drum roll, then a short phrase in D minor.
+function kovoRing() {
+  [[0, 0.05], [0.12, 0.025], [0.24, 0.03], [0.36, 0.05], [0.6, 0.03], [0.72, 0.045]].forEach(([at, g]) => snare(at, g));
+  const D4 = 293.7, E4 = 329.6, F4 = 349.2, G4 = 392, A4 = 440, C5 = 523.3;
+  [[D4, 0.95, 0.22], [F4, 1.18, 0.22], [A4, 1.41, 0.34], [C5, 1.78, 0.18], [A4, 1.98, 0.2], [G4, 2.2, 0.22], [E4, 2.44, 0.22], [D4, 2.68, 0.55]]
+    .forEach(([f, at, d]) => { tone([f], d, 0.055, at, 'triangle'); tone([f * 2], d * 0.8, 0.012, at); });
+}
 let ringTimer;
 function ring(kind) {
   stopRing();
   const play = () => {
     try {
-      if (kind === 'in') { [659, 784, 988, 784].forEach((f, i) => tone([f], 0.22, 0.12, i * 0.18)); }
+      if (kind === 'in') kovoRing();
       else tone([425], 1.0, 0.05);
     } catch { /* no audio */ }
   };
   play();
-  ringTimer = setInterval(play, kind === 'in' ? 2000 : 4000);
+  ringTimer = setInterval(play, kind === 'in' ? 4200 : 4000);
   if (kind === 'in') navigator.vibrate?.([400, 300, 400, 300]);
 }
 function stopRing() { clearInterval(ringTimer); navigator.vibrate?.(0); }

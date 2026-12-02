@@ -42,7 +42,7 @@ function loadFiles() {
     versions[name] = hash;
     files.set('/static/' + name, { raw, type, etag: `"${hash}"`, ...compress(raw, type) });
   }
-  const build = crypto.createHash('sha256').update(JSON.stringify(versions)).digest('base64url').slice(0, 10);
+  const build = currentBuild = crypto.createHash('sha256').update(JSON.stringify(versions)).digest('base64url').slice(0, 10);
   // HTML pages and the service worker get the versioned asset URLs written in.
   const withVersions = (s) => s.replace(/\/static\/([\w.-]+)(?=["'`])/g, (m, n) => (versions[n] ? `${m}?v=${versions[n]}` : m)).replaceAll('__BUILD__', build).replaceAll('__APP__', esc(config.appName));
   for (const name of names.filter((n) => n.endsWith('.html'))) {
@@ -54,6 +54,7 @@ function loadFiles() {
   const mf = files.get('/static/manifest.webmanifest');
   if (mf) files.set('/manifest.webmanifest', mf);
 }
+let currentBuild = '';
 loadFiles();
 if (!config.production) {
   let t;
@@ -149,7 +150,7 @@ async function api(ctx, p) {
   const signedIn = () => { if (!ctx.user) fail(401, 'auth'); };
 
   if (p === '/api/me' && m === 'GET') {
-    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin };
+    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin, build: currentBuild };
   }
   // Sign in with e-mail: a one-time link (15 min) is sent to the address. Same answer whether or not an account exists.
   if (p === '/api/login/email' && m === 'POST') {
