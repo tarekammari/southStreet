@@ -152,8 +152,8 @@ async function boot() {
   renderMain();
   connect();
   setTimeout(splashHide, 5000);   // no live connection yet: open the app anyway; the header logo stays dotted
-  const add = new URLSearchParams(location.search).get('add');
-  if (add) { history.replaceState(null, '', '/'); addContact({ id: add }); }
+  const qs = new URLSearchParams(location.search), add = qs.get('add');
+  if (add) { history.replaceState(null, '', '/'); addContact({ id: add, invite: qs.get('k') || undefined }); }
 }
 
 function renderOffline() {
@@ -290,6 +290,16 @@ function connect() {
   es = new EventSource('/api/stream?device=' + encodeURIComponent(st.device.id));
   es.addEventListener('open', () => setOnline(true));
   es.addEventListener('env', (e) => { const env = JSON.parse(e.data); queue = queue.then(() => receive(env)).catch((x) => console.warn(x)); });
+  es.addEventListener('contacts', async () => {
+    const before = new Set(st.requests.map((r) => r.id));
+    const pending = new Set([...st.contacts.values()].filter((c) => c.pending).map((c) => c.id));
+    await loadContacts();
+    const fresh = st.requests.find((r) => !before.has(r.id));
+    if (fresh) { toast(t('new_request').replace('{name}', fresh.name)); notify('KOVO', t('new_request').replace('{name}', fresh.name)); }
+    const accepted = [...st.contacts.values()].find((c) => pending.has(c.id) && !c.pending);
+    if (accepted) toast(t('request_accepted').replace('{name}', accepted.name));
+    if (st.active && st.contacts.has(st.active)) openChat(st.active);
+  });
   es.addEventListener('presence', (e) => {
     const p = JSON.parse(e.data);
     const c = st.contacts.get(p.user);
@@ -400,6 +410,7 @@ async function addContact(q) {
     st.requests = st.requests.filter((r) => r.id !== contact.id);
     renderList();
     openChat(contact.id);
+    if (contact.pending) toast(t('request_sent'));
     return true;
   } catch (e) {
     if (e.code === 'no_such_user') return false;
@@ -407,6 +418,8 @@ async function addContact(q) {
     return null;
   }
 }
+const inviteLink = () => `${location.origin}/?add=${st.me.id}&k=${st.me.invite}`;
+const at = (u) => (u.username ? '@' + u.username : '');
 
 // ---------------------------------------------------------------- main layout
 let deferredInstall;
@@ -438,7 +451,7 @@ function renderList() {
   const list = $('#list');
   if (!list) return;
   const items = [...st.contacts.values()].map((c) => ({ c, chat: st.chats.get(c.id) || { ts: 0 } }))
-    .filter(({ c }) => !st.filter || c.name.toLowerCase().includes(st.filter) || (c.email || '').includes(st.filter))
+    .filter(({ c }) => !st.filter || c.name.toLowerCase().includes(st.filter) || (c.email || '').includes(st.filter) || (c.username || '').includes(st.filter.replace(/^@/, '')))
     .sort((a, b) => (b.chat.ts || 0) - (a.chat.ts || 0) || a.c.name.localeCompare(b.c.name));
   const kids = [];
   if (deferredInstall) {
@@ -448,9 +461,10 @@ function renderList() {
   if (st.requests.length) {
     kids.push(h('div', { class: 'sec' }, t('requests')));
     for (const r of st.requests) {
-      kids.push(h('div', { class: 'row req' }, avatar(r), h('div', { class: 'row-main' }, h('b', {}, r.name), h('small', {}, r.email)),
+      kids.push(h('div', { class: 'row req' }, avatar(r), h('div', { class: 'row-main' }, h('b', {}, r.name), h('small', {}, at(r))),
         h('button', { class: 'btn sm primary', onclick: () => addContact({ id: r.id }) }, t('accept')),
-        h('button', { class: 'btn sm ghost', onclick: async () => { await api('/api/contacts/block', { method: 'POST', body: { id: r.id } }); loadContacts(); } }, t('ignore'))));
+        h('button', { class: 'btn sm ghost', onclick: async () => { await api('/api/contacts/decline', { method: 'POST', body: { id: r.id } }); loadContacts(); } }, t('decline')),
+        h('button', { class: 'icon-btn', title: t('block'), 'aria-label': t('block'), onclick: async () => { await api('/api/contacts/block', { method: 'POST', body: { id: r.id } }); loadContacts(); } }, icon('ban'))));
     }
   }
   for (const { c, chat } of items) {
@@ -459,7 +473,7 @@ function renderList() {
       avatar(c),
       h('div', { class: 'row-main' },
         h('div', { class: 'row-top' }, h('b', {}, c.name), chat.ts ? h('small', { class: chat.unread ? 'accent' : '' }, fmtDay(chat.ts) === t('today') ? fmtTime(chat.ts) : fmtDay(chat.ts)) : null),
-        h('div', { class: 'row-bot' }, h('span', { class: typing ? 'accent' : '' }, typing ? t('typing') : c.blocked ? '⛔ ' + t('block') : (chat.lastMsg ? preview(chat.lastMsg) : chat.last) || c.about || c.email || ''),
+        h('div', { class: 'row-bot' }, h('span', { class: typing ? 'accent' : '', dir: 'auto' }, typing ? t('typing') : c.blocked ? '⛔ ' + t('block') : c.pending ? '⏳ ' + t('request_sent') : (chat.lastMsg ? preview(chat.lastMsg) : chat.last) || c.about || at(c) || ''),
           chat.unread ? h('i', { class: 'badge' }, chat.unread) : null))));
   }
   if (!items.length && !st.requests.length) kids.push(h('div', { class: 'list-empty' }, h('button', { class: 'btn primary', onclick: openAdd }, icon('userplus'), t('add_contact'))));
@@ -507,9 +521,9 @@ function renderChatHeader() {
   head.replaceChildren(
     h('button', { class: 'icon-btn back', onclick: closeChat, 'aria-label': 'Back' }, icon('back')),
     avatar(c, 40),
-    h('div', { class: 'who' }, h('b', {}, c.name), h('small', { class: typing || c.online ? 'accent' : '' }, typing ? t('typing') : c.online ? t('online') : t('offline'))),
-    h('button', { class: 'icon-btn', title: t('voice_call'), 'aria-label': t('voice_call'), disabled: c.blocked, onclick: () => startCall(c.id, false) }, icon('phone')),
-    h('button', { class: 'icon-btn', title: t('video_call'), 'aria-label': t('video_call'), disabled: c.blocked, onclick: () => startCall(c.id, true) }, icon('video')),
+    h('div', { class: 'who' }, h('b', {}, c.name), h('small', { class: typing || c.online ? 'accent' : '', dir: 'auto' }, c.pending ? at(c) : typing ? t('typing') : c.online ? t('online') : t('offline'))),
+    h('button', { class: 'icon-btn', title: t('voice_call'), 'aria-label': t('voice_call'), disabled: c.blocked || c.pending, onclick: () => startCall(c.id, false) }, icon('phone')),
+    h('button', { class: 'icon-btn', title: t('video_call'), 'aria-label': t('video_call'), disabled: c.blocked || c.pending, onclick: () => startCall(c.id, true) }, icon('video')),
     h('button', { class: 'icon-btn', 'aria-label': 'More', onclick: (e) => chatMenu(c, e.currentTarget) }, icon('more')));
 }
 
@@ -620,6 +634,10 @@ function voiceEl(m) {
 
 // ---------------------------------------------------------------- writing
 function composer(c) {
+  if (c.pending) {
+    return h('footer', { class: 'composer waiting' }, icon('clock'), h('span', {}, t('pending_text').replace('{name}', c.name)),
+      h('button', { class: 'btn sm ghost', onclick: async () => { await api('/api/contacts/' + c.id, { method: 'DELETE' }); closeChat(); loadContacts(); } }, t('cancel_request')));
+  }
   const input = h('textarea', { id: 'composer-input', rows: 1, placeholder: t('type_message'), dir: 'auto', disabled: c.blocked, 'aria-label': t('type_message') });
   const sendBtn = h('button', { class: 'send', 'aria-label': t('send') }, icon('mic'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) sendImage(c.id, f); } });
@@ -744,19 +762,49 @@ function sheet(title, ...content) {
 }
 
 function openAdd() {
-  const input = h('input', { type: 'email', placeholder: t('add_by_email'), autocomplete: 'off', required: true });
+  const input = h('input', { type: 'search', placeholder: t('find_ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: false, dir: 'ltr' });
+  const results = h('div', { class: 'found' });
   const msg = h('div', { class: 'add-msg' });
-  const link = `${location.origin}/?add=${st.me.id}`;
+  const link = inviteLink();
+  let timer, seq = 0;
+  const isEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v);
+  const act = (u) => {
+    if (u.status === 'contact') return h('button', { class: 'btn sm ghost', onclick: () => { w.close(); openChat(u.id); } }, t('open_chat'));
+    if (u.status === 'sent') return h('span', { class: 'muted small' }, t('request_sent'));
+    return h('button', { class: 'btn sm primary', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      if (await addContact({ id: u.id })) w.close();
+    } }, u.status === 'received' ? t('accept') : t('send_request'));
+  };
+  const find = async () => {
+    const v = input.value.trim(), my = ++seq;
+    msg.replaceChildren();
+    if (isEmail(v)) {
+      results.replaceChildren(h('button', { class: 'row', onclick: async () => {
+        const ok = await addContact({ email: v });
+        if (ok) return w.close();
+        if (ok === false) msg.replaceChildren(h('p', {}, t('no_user')), shareBtn(link));
+      } }, icon('mail'), h('div', { class: 'row-main' }, h('b', {}, v), h('small', {}, t('send_request')))));
+      return;
+    }
+    if (v.replace(/^@/, '').length < 3) { results.replaceChildren(h('p', { class: 'muted small hint' }, t('find_hint'))); return; }
+    let users = [];
+    try { users = (await api('/api/users/search?q=' + encodeURIComponent(v))).users; } catch { /* offline */ }
+    if (my !== seq) return;
+    results.replaceChildren(...(users.length ? users.map((u) => h('div', { class: 'row' }, avatar(u, 40),
+      h('div', { class: 'row-main' }, h('b', {}, u.name || u.username), h('small', { dir: 'ltr' }, '@' + u.username)), act(u)))
+      : [h('p', { class: 'muted small hint' }, t('no_results'))]));
+  };
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(find, 250); };
   const w = sheet(t('add_contact'),
-    h('form', { class: 'add', onsubmit: async (e) => {
-      e.preventDefault();
-      const ok = await addContact({ email: input.value });
-      if (ok) return w.close();
-      if (ok === false) msg.replaceChildren(h('p', {}, t('no_user')), shareBtn(link));
-    } }, input, h('button', { class: 'btn primary' }, t('add'))),
-    msg,
+    h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); find(); } }, input),
+    results, msg,
+    h('div', { class: 'sec' }, t('your_username')),
+    h('div', { class: 'invite' }, h('code', { dir: 'ltr' }, at(st.me))),
     h('div', { class: 'sec' }, t('invite')),
+    h('p', { class: 'muted small' }, t('invite_hint')),
     h('div', { class: 'invite' }, h('code', {}, link), shareBtn(link)));
+  find();
   setTimeout(() => input.focus(), 50);
 }
 function shareBtn(link) {
@@ -769,7 +817,7 @@ function shareBtn(link) {
 
 function chatMenu(c) {
   const w = sheet(c.name,
-    h('div', { class: 'profile' }, avatar(c, 72), h('b', {}, c.name), h('small', {}, c.email), c.about ? h('p', {}, c.about) : null),
+    h('div', { class: 'profile' }, avatar(c, 72), h('b', {}, c.name), h('small', { dir: 'ltr' }, [at(c), c.email].filter(Boolean).join(' · ')), c.about ? h('p', {}, c.about) : null),
     h('button', { class: 'menu-item', onclick: () => { w.close(); showSafety(c); } }, icon('shield'), t('safety')),
     h('button', { class: 'menu-item', onclick: async () => { w.close(); await api('/api/contacts/block', { method: 'POST', body: { id: c.id, blocked: !c.blocked } }); await loadContacts(); openChat(c.id); } }, icon('ban'), c.blocked ? t('unblock') : t('block')),
     h('button', { class: 'menu-item danger', onclick: () => { w.close(); reportUser(c); } }, icon('flag'), t('report')),
@@ -803,18 +851,28 @@ async function reportUser(c) {
 async function openSettings() {
   const name = h('input', { value: st.me.name, maxlength: 60 });
   const about = h('input', { value: st.me.about || '', maxlength: 140 });
+  const uname = h('input', { value: st.me.username || '', maxlength: 20, autocapitalize: 'none', spellcheck: false, dir: 'ltr' });
+  const unameMsg = h('small', { class: 'muted' }, t('username_hint'));
   const devs = h('div', { class: 'devs' });
   const w = sheet(t('settings'),
     h('div', { class: 'profile' }, avatar(st.me, 72), h('small', {}, st.me.email)),
     h('label', { class: 'field-l' }, t('name'), name),
     h('label', { class: 'field-l' }, t('about'), about),
-    h('button', { class: 'btn primary', onclick: async () => { const r = await api('/api/me', { method: 'PATCH', body: { name: name.value, about: about.value } }); st.me = r.user; toast(t('saved')); renderMain(); } }, t('save')),
+    h('label', { class: 'field-l' }, t('username'), h('div', { class: 'at-field' }, h('span', {}, '@'), uname), unameMsg),
+    h('button', { class: 'btn primary', onclick: async () => {
+      const want = uname.value.trim().replace(/^@+/, '').toLowerCase();
+      if (want !== st.me.username) {
+        try { st.me.username = (await api('/api/me/username', { method: 'POST', body: { username: want } })).username; }
+        catch (e) { unameMsg.textContent = t(e.code === 'username_taken' ? 'username_taken' : e.code === 'username_bad' ? 'username_bad' : 'email_fail'); unameMsg.className = 'danger'; uname.focus(); return; }
+      }
+      const r = await api('/api/me', { method: 'PATCH', body: { name: name.value, about: about.value } }); st.me = r.user; toast(t('saved')); renderMain();
+    } }, t('save')),
     h('div', { class: 'sec' }, t('language')), langPicker(),
     h('div', { class: 'sec' }, t('appearance')), themePicker(),
     h('button', { class: 'menu-item', onclick: () => { try { kovoRing(); } catch { /* no audio */ } } }, icon('bell'), t('ring_test')),
     'Notification' in window && Notification.permission === 'default' ? h('button', { class: 'menu-item', onclick: (e) => { Notification.requestPermission(); e.currentTarget.remove(); } }, icon('bell'), 'Notifications') : null,
     h('div', { class: 'sec' }, t('devices')), devs,
-    h('div', { class: 'sec' }, t('invite')), h('div', { class: 'invite' }, h('code', {}, `${location.origin}/?add=${st.me.id}`), shareBtn(`${location.origin}/?add=${st.me.id}`)),
+    h('div', { class: 'sec' }, t('invite')), h('div', { class: 'invite' }, h('code', {}, inviteLink()), shareBtn(inviteLink())),
     st.me.is_super ? h('a', { class: 'menu-item', href: '/admin' }, icon('shield'), t('admin')) : null,
     h('button', { class: 'menu-item', onclick: async () => { await api('/api/logout', { method: 'POST' }); await S.wipe(); location.href = '/'; } }, icon('out'), t('sign_out')),
     st.me.is_super ? null : h('button', { class: 'menu-item danger', onclick: async () => {

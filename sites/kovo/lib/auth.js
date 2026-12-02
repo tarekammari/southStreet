@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { get, run, all, audit } from './db.js';
+import { assignUsername } from './usernames.js';
 import { countryOf } from './geo.js';
 import { rid, sha256, now, cookie, fail, deviceLabel, rateLimit, str } from './util.js';
 
@@ -65,6 +66,7 @@ export function upsertUser({ sub, email, name, picture }) {
     const id = 'k' + rid(9);
     run('INSERT INTO users (id, google_sub, email, name, picture, created_at) VALUES (?,?,?,?,?,?)', id, sub || null, email, str(name, 60), str(picture, 400), t);
     audit(id, 'signup', email);
+    assignUsername(get('SELECT * FROM users WHERE id = ?', id));
     return get('SELECT * FROM users WHERE id = ?', id);
   }
   run('UPDATE users SET google_sub = COALESCE(google_sub, ?), name = CASE WHEN name = \'\' THEN ? ELSE name END, picture = ? WHERE id = ?',

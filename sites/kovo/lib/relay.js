@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { get, run, all, tx, audit } from './db.js';
 import { rid, now, fail, str, int, oneOf, rateLimit, readBody, deviceLabel } from './util.js';
+import { normalize, problem, usernameFree } from './usernames.js';
 
 // The relay: device public keys, contacts, and sealed envelopes. The server routes envelopes by
 // device id and never holds a key that opens them.
@@ -119,11 +120,11 @@ export function revokeDevice(ctx, id) {
   return { ok: r.changes > 0 };
 }
 
+// Two people can write and call each other only once both have accepted: a request alone opens nothing.
 function canReach(fromId, toId) {
   if (fromId === toId) return true;
-  const blocked = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', toId, fromId);
-  if (blocked?.blocked) return false;
-  return !!get('SELECT 1 FROM contacts WHERE (owner_id = ? AND peer_id = ?) OR (owner_id = ? AND peer_id = ?)', fromId, toId, toId, fromId);
+  return !!get(`SELECT 1 FROM contacts a JOIN contacts b ON b.owner_id = a.peer_id AND b.peer_id = a.owner_id
+    WHERE a.owner_id = ? AND a.peer_id = ? AND a.blocked = 0 AND b.blocked = 0`, fromId, toId);
 }
 
 export function keysOf(ctx, userId) {
@@ -132,27 +133,79 @@ export function keysOf(ctx, userId) {
   return { user: userId, devices: all('SELECT id, ecdh_pub, sign_pub, created_at FROM devices WHERE user_id = ? AND revoked = 0', userId) };
 }
 
-// ---------- contacts ----------
+// ---------- contacts: usernames, requests, acceptance ----------
+// A contact row says "owner wants to talk to peer". One row is a request; rows both ways are a contact.
+// E-mail addresses are only shown between people who accepted each other.
 
-const pub = (u) => ({ id: u.id, name: u.name, picture: u.picture, about: u.about, online: isOnline(u.id) });
+const pub = (u) => ({ id: u.id, name: u.name, picture: u.picture, about: u.about, username: u.username || '', online: isOnline(u.id) });
+
+// Their open devices reload the contact list (a request arrived, or one was accepted).
+function nudge(userId) {
+  for (const d of all('SELECT id FROM devices WHERE user_id = ? AND revoked = 0', userId)) push(d.id, 'contacts', { ts: now() });
+}
+
+// The invite link carries this key: whoever opens it is added both ways, no request needed.
+export const inviteKey = (userId) => crypto.createHmac('sha256', config.secret).update('invite:' + userId).digest('base64url').slice(0, 16);
 
 export function listContacts(ctx) {
-  const mine = all(`SELECT u.*, c.blocked, c.created_at AS added FROM contacts c JOIN users u ON u.id = c.peer_id
-    WHERE c.owner_id = ? AND u.disabled = 0 ORDER BY u.name`, ctx.user.id).map((u) => ({ ...pub(u), blocked: !!u.blocked, email: u.email }));
-  // People who added me but whom I have not added yet: shown as requests.
-  const requests = all(`SELECT u.* FROM contacts c JOIN users u ON u.id = c.owner_id WHERE c.peer_id = ? AND u.disabled = 0
-    AND NOT EXISTS (SELECT 1 FROM contacts x WHERE x.owner_id = ? AND x.peer_id = c.owner_id)`, ctx.user.id, ctx.user.id).map((u) => ({ ...pub(u), email: u.email }));
+  const me = ctx.user.id;
+  const mine = all(`SELECT u.*, c.blocked, c.created_at AS added, b.owner_id AS back, b.blocked AS back_blocked
+    FROM contacts c JOIN users u ON u.id = c.peer_id LEFT JOIN contacts b ON b.owner_id = c.peer_id AND b.peer_id = c.owner_id
+    WHERE c.owner_id = ? AND u.disabled = 0 ORDER BY u.name`, me).map((u) => {
+    const mutual = !!u.back && !u.back_blocked;
+    // "pending" also when they blocked me: the two are not told apart, on purpose.
+    return { ...pub(u), online: mutual ? isOnline(u.id) : false, blocked: !!u.blocked, pending: !mutual, email: mutual ? u.email : '' };
+  });
+  // People who asked to talk to me and whom I have neither accepted nor blocked.
+  const requests = all(`SELECT u.*, c.created_at AS asked FROM contacts c JOIN users u ON u.id = c.owner_id
+    WHERE c.peer_id = ? AND c.blocked = 0 AND u.disabled = 0
+    AND NOT EXISTS (SELECT 1 FROM contacts x WHERE x.owner_id = ? AND x.peer_id = c.owner_id) ORDER BY c.created_at DESC`, me, me)
+    .map((u) => ({ ...pub(u), online: false, asked: u.asked }));
   return { contacts: mine, requests };
+}
+
+export function searchUsers(ctx) {
+  rateLimit('search:' + ctx.user.id, 120, 60_000);
+  const q = normalize(ctx.url.searchParams.get('q')).replace(/[^a-z0-9._]/g, '').slice(0, 20);
+  if (q.length < 3) return { users: [] };
+  const like = q.replace(/[_%\\]/g, (c) => '\\' + c) + '%';
+  const rows = all(`SELECT * FROM users WHERE disabled = 0 AND terms_version > 0 AND id != ? AND username IS NOT NULL
+    AND (username = ? OR username LIKE ? ESCAPE '\\') ORDER BY username = ? DESC, length(username), username LIMIT 10`, ctx.user.id, q, like, q);
+  const rel = (id) => {
+    const out = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', ctx.user.id, id);
+    const inn = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', id, ctx.user.id);
+    if (out && inn && !inn.blocked) return 'contact';
+    if (out) return 'sent';
+    if (inn && !inn.blocked) return 'received';
+    return '';
+  };
+  return { users: rows.map((u) => ({ id: u.id, name: u.name, picture: u.picture, username: u.username, status: rel(u.id) })) };
 }
 
 export function addContact(ctx, b) {
   rateLimit('add:' + ctx.user.id, 40, 3600_000);
-  const email = str(b.email, 120).toLowerCase();
-  const peer = b.id ? get('SELECT * FROM users WHERE id = ? AND disabled = 0', str(b.id, 40)) : get('SELECT * FROM users WHERE email = ? AND disabled = 0', email);
-  if (!peer) fail(404, 'no_such_user');
+  let peer;
+  if (b.id) peer = get('SELECT * FROM users WHERE id = ? AND disabled = 0', str(b.id, 40));
+  else if (b.username) peer = get('SELECT * FROM users WHERE username = ? AND disabled = 0', normalize(b.username).slice(0, 20));
+  else peer = get('SELECT * FROM users WHERE email = ? AND disabled = 0', str(b.email, 120).toLowerCase());
+  if (!peer || !peer.terms_version) fail(404, 'no_such_user');
   if (peer.id === ctx.user.id) fail(400, 'self');
-  run('INSERT INTO contacts (owner_id, peer_id, created_at) VALUES (?,?,?) ON CONFLICT DO UPDATE SET blocked = 0', ctx.user.id, peer.id, now());
-  return { contact: { ...pub(peer), email: peer.email } };
+  const t = now(), me = ctx.user.id;
+  const theirs = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', peer.id, me);
+  run('INSERT INTO contacts (owner_id, peer_id, created_at) VALUES (?,?,?) ON CONFLICT DO UPDATE SET blocked = 0', me, peer.id, t);
+  // Their own invite link: they already said yes.
+  const key = typeof b.invite === 'string' ? b.invite.slice(0, 16).padEnd(16, '.') : '';
+  if (!theirs && key && crypto.timingSafeEqual(Buffer.from(inviteKey(peer.id)), Buffer.from(key))) {
+    run('INSERT INTO contacts (owner_id, peer_id, created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', peer.id, me, t);
+  }
+  nudge(peer.id);
+  return { contact: listContacts(ctx).contacts.find((x) => x.id === peer.id) };
+}
+
+// Say no to a request: it disappears; they are not told and may ask again later (blocking stops that).
+export function declineRequest(ctx, b) {
+  run('DELETE FROM contacts WHERE owner_id = ? AND peer_id = ?', str(b.id, 40), ctx.user.id);
+  return { ok: true };
 }
 
 export function blockContact(ctx, b) {
@@ -164,7 +217,20 @@ export function blockContact(ctx, b) {
 
 export function removeContact(ctx, id) {
   run('DELETE FROM contacts WHERE owner_id = ? AND peer_id = ?', ctx.user.id, str(id, 40));
+  nudge(str(id, 40));
   return { ok: true };
+}
+
+export function setUsername(ctx, b) {
+  rateLimit('uname:' + ctx.user.id, 10, 86400_000);
+  const name = normalize(b.username);
+  const why = problem(name, { privileged: !!ctx.user.is_super });
+  if (why) fail(400, why);
+  if (name === ctx.user.username) return { username: name };
+  if (!usernameFree(name, ctx.user.id)) fail(409, 'username_taken');
+  try { run('UPDATE users SET username = ? WHERE id = ?', name, ctx.user.id); } catch { fail(409, 'username_taken'); }
+  audit(ctx.user.id, 'username', name, ctx.ip);
+  return { username: name };
 }
 
 // ---------- sending sealed envelopes ----------

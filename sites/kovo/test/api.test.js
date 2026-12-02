@@ -79,6 +79,9 @@ test('two people exchange a sealed message; the server never sees the text', asy
   const added = await a.call('/api/contacts', { method: 'POST', body: { email: 'bilal@kovo.test' } });
   assert.equal(added.body.contact.id, bId);
   assert.equal((await b.call('/api/contacts')).body.requests.length, 1);
+  assert.equal((await a.call('/api/keys/' + bId)).status, 404, 'a request alone opens nothing');
+  const aId0 = (await a.call('/api/me')).body.user.id;
+  await b.call('/api/contacts', { method: 'POST', body: { id: aId0 } });   // b accepts
 
   const keys = (await a.call('/api/keys/' + bId)).body.devices;
   assert.equal(keys[0].id, db);
@@ -129,6 +132,56 @@ test('admin dashboard: role, country and security key are all required', async (
   const r = await fetch(`http://[::1]:${PORT}/api/admin/status`, { headers: { cookie: boss.cookie } }).catch(() => null);
   if (r) assert.equal(r.status, 403);
 });
+
+test('usernames: search, request, accept, decline, invite link', async () => {
+  const c = await signIn('chafia.b@kovo.test'), d = await signIn('dris@kovo.test'), e = await signIn('elyes@kovo.test');
+  for (const u of [c, d, e]) await u.call('/api/terms', { method: 'POST', body: { version: 1 } });
+  const me = async (u) => (await u.call('/api/me')).body.user;
+  const [mc, md, me_] = [await me(c), await me(d), await me(e)];
+  assert.match(mc.username, /^[a-z][a-z0-9._]{2,19}$/, 'every account gets a username');
+
+  // Choosing a username.
+  assert.equal((await c.call('/api/me/username', { method: 'POST', body: { username: '1bad' } })).body.error, 'username_bad');
+  assert.equal((await c.call('/api/me/username', { method: 'POST', body: { username: 'kovo_help' } })).body.error, 'username_taken');
+  assert.equal((await c.call('/api/me/username', { method: 'POST', body: { username: '@Chafia.B' } })).body.username, 'chafia.b');
+  assert.equal((await d.call('/api/me/username', { method: 'POST', body: { username: 'chafia.b' } })).status, 409);
+
+  // Search finds her by the start of the username, without her e-mail.
+  const found = (await d.call('/api/users/search?q=@chaf')).body.users;
+  assert.equal(found[0].id, mc.id);
+  assert.equal(found[0].email, undefined);
+  assert.equal(found[0].status, '');
+
+  // d sends a request: c sees it, nobody can write yet.
+  const sent = await d.call('/api/contacts', { method: 'POST', body: { username: 'chafia.b' } });
+  assert.equal(sent.body.contact.pending, true);
+  assert.equal(sent.body.contact.email, '');
+  assert.equal((await d.call('/api/users/search?q=chafia.b')).body.users[0].status, 'sent');
+  const reqs = (await c.call('/api/contacts')).body.requests;
+  assert.equal(reqs[0].id, md.id);
+  assert.equal(reqs[0].email, undefined);
+  assert.equal((await d.call('/api/keys/' + mc.id)).status, 404);
+
+  // c declines: the request is gone. d asks again, c accepts: they are contacts both ways.
+  await c.call('/api/contacts/decline', { method: 'POST', body: { id: md.id } });
+  assert.equal((await c.call('/api/contacts')).body.requests.length, 0);
+  await d.call('/api/contacts', { method: 'POST', body: { id: mc.id } });
+  await c.call('/api/contacts', { method: 'POST', body: { id: md.id } });
+  const dc = (await d.call('/api/contacts')).body.contacts.find((x) => x.id === mc.id);
+  assert.equal(dc.pending, false);
+  assert.equal(dc.email, 'chafia.b@kovo.test');
+  assert.equal((await d.call('/api/keys/' + mc.id)).status, 200);
+
+  // Invite link: the right key adds both ways at once; a made-up key is only a request.
+  const forged = await e.call('/api/contacts', { method: 'POST', body: { id: mc.id, invite: 'AAAAAAAAAAAAAAAA' } });
+  assert.equal(forged.body.contact.pending, true);
+  await e.call('/api/contacts/' + mc.id, { method: 'DELETE' });
+  const viaLink = await e.call('/api/contacts', { method: 'POST', body: { id: mc.id, invite: mc.invite } });
+  assert.equal(viaLink.body.contact.pending, false);
+  assert.equal((await e.call('/api/keys/' + mc.id)).status, 200);
+  void me_;
+});
+
 
 test('canary paths ban the caller', async () => {
   const r1 = await fetch(`${BASE}/.env`);

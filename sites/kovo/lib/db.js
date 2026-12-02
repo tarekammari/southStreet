@@ -141,6 +141,9 @@ export function openDb(file) {
   db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;');
   db.exec(SCHEMA);
+  // Added after the first release: the username people search for.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'username')) db.exec('ALTER TABLE users ADD COLUMN username TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username)');
   return db;
 }
 

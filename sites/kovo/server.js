@@ -12,9 +12,11 @@ import * as auth from './lib/auth.js';
 import * as relay from './lib/relay.js';
 import { adminRoutes } from './lib/admin.js';
 import { mailReady, sendMail, loginMail } from './lib/mail.js';
+import { backfillUsernames } from './lib/usernames.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 openDb(path.join(config.dataDir, 'kovo.db'));
+backfillUsernames();
 const geoFile = config.geoFile || ['geo/country.csv.gz', 'geo/country.csv'].map((f) => path.join(config.dataDir, f)).find((f) => fs.existsSync(f));
 console.log(loadGeo(geoFile) ? `geo: ${geoFile}` : 'geo: no IP→country file — the admin dashboard stays closed');
 
@@ -140,7 +142,7 @@ function checkCsrf(ctx) {
   if (o && o !== config.origin && (config.production || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(o))) throw new HttpError(403, 'csrf_origin');
 }
 
-const meOut = (u) => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, about: u.about, is_super: !!u.is_super, terms_version: u.terms_version });
+const meOut = (u) => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, about: u.about, username: u.username || '', invite: relay.inviteKey(u.id), is_super: !!u.is_super, terms_version: u.terms_version });
 
 async function api(ctx, p) {
   const m = ctx.req.method;
@@ -199,6 +201,9 @@ async function api(ctx, p) {
   if (p === '/api/contacts' && m === 'GET') return relay.listContacts(ctx);
   if (p === '/api/contacts' && m === 'POST') return relay.addContact(ctx, await body());
   if (p === '/api/contacts/block' && m === 'POST') return relay.blockContact(ctx, await body());
+  if (p === '/api/contacts/decline' && m === 'POST') return relay.declineRequest(ctx, await body());
+  if (p === '/api/users/search' && m === 'GET') return relay.searchUsers(ctx);
+  if (p === '/api/me/username' && m === 'POST') return relay.setUsername(ctx, await body());
   if (p === '/api/stream' && m === 'GET') return relay.openStream(ctx);
   if (p === '/api/send' && m === 'POST') return relay.send(ctx, await body());
   if (p === '/api/ack' && m === 'POST') return relay.ack(ctx, await body());
