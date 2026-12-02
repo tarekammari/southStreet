@@ -76,7 +76,11 @@ One-time set-up after the first install:
 1. DNS (Hostinger): `kovo` A → server IP, then run `deploy.sh` again for HTTPS.
 2. Google Cloud console → OAuth client (Web) → redirect URI `https://kovo.1zayd1.tech/auth/google/callback`;
    put `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `/home/kovo/.env`, `systemctl restart kovo`.
-3. `admin-enroll.js` → open the link → add the security key.
+3. Sign in with e-mail (optional, recommended): in `/home/kovo/.env` set `SMTP_HOST`, `SMTP_PORT` (465 TLS or 587 STARTTLS),
+   `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (e.g. `KOVO <you@gmail.com>`), `systemctl restart kovo`.
+   Gmail: turn on 2-step verification, then make an **app password** at https://myaccount.google.com/apppasswords.
+   People then type their e-mail on the welcome page and get a one-time link (15 min); opening it creates the account.
+4. `admin-enroll.js` → open the link → add the security key.
 
 ## Next steps (not in 1.0)
 

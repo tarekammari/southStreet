@@ -44,6 +44,12 @@ DATA_DIR=/var/lib/kovo
 APP_SECRET=$(openssl rand -hex 32)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+# Sign in with e-mail (one-time links). Gmail: SMTP_HOST=smtp.gmail.com SMTP_PORT=465, SMTP_PASS = an app password.
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASS=
+MAIL_FROM=
 # The only Super Admin(s). Changing it needs a restart; nothing in the app can add one.
 SUPER_ADMIN_EMAILS=${SUPER_ADMIN_EMAILS:-}
 # Countries (ISO codes, comma separated) the admin dashboard can be opened from.

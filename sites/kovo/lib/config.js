@@ -22,6 +22,13 @@ export const config = {
   dataDir: env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'),
   googleClientId: env.GOOGLE_CLIENT_ID || '',
   googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
+  // E-mail sign-in links (any SMTP account: Gmail app password, Brevo, Resend, Zoho...). Empty = no e-mail sign-in.
+  smtpHost: env.SMTP_HOST || '',
+  smtpPort: Number(env.SMTP_PORT || 465),
+  smtpTls: env.SMTP_TLS ? env.SMTP_TLS === '1' : Number(env.SMTP_PORT || 465) === 465,   // TLS from the start (465) or STARTTLS (587)
+  smtpUser: env.SMTP_USER || '',
+  smtpPass: env.SMTP_PASS || '',
+  mailFrom: env.MAIL_FROM || env.SMTP_USER || '',
   // Exactly the e-mail(s) allowed to become Super Admin. Nothing in the app can add one.
   superAdmins: new Set(list(env.SUPER_ADMIN_EMAILS).map((s) => s.toLowerCase())),
   // Countries (ISO codes) the Super Admin dashboard can be opened from. Empty = refuse everywhere.

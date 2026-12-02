@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { config } from './lib/config.js';
 import { openDb, get, run, all, audit, backup } from './lib/db.js';
 import { loadGeo, countryOf } from './lib/geo.js';
-import { HttpError, parseCookies, readJson, esc, str, now, fail } from './lib/util.js';
+import { HttpError, parseCookies, readJson, esc, str, now, fail, rateLimit } from './lib/util.js';
 import * as auth from './lib/auth.js';
 import * as relay from './lib/relay.js';
 import { adminRoutes } from './lib/admin.js';
+import { mailReady, sendMail, loginMail } from './lib/mail.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 openDb(path.join(config.dataDir, 'kovo.db'));
@@ -148,7 +149,21 @@ async function api(ctx, p) {
   const signedIn = () => { if (!ctx.user) fail(401, 'auth'); };
 
   if (p === '/api/me' && m === 'GET') {
-    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, dev_login: config.devLogin };
+    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin };
+  }
+  // Sign in with e-mail: a one-time link (15 min) is sent to the address. Same answer whether or not an account exists.
+  if (p === '/api/login/email' && m === 'POST') {
+    if (!mailReady()) fail(503, 'email_off');
+    const b = await body();
+    const email = String(b.email || '').trim().toLowerCase().slice(0, 120);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) fail(400, 'email');
+    rateLimit('mail-ip:' + ctx.ip, 6, 15 * 60_000);
+    rateLimit('mail-to:' + email, 3, 15 * 60_000);
+    const mail = loginMail(auth.createLoginLink(email), ['en', 'ar', 'fr'].includes(b.lang) ? b.lang : 'en');
+    try { await sendMail({ to: email, ...mail }); }
+    catch (e) { console.error(new Date().toISOString(), 'mail', e.message); fail(502, 'mail_failed'); }
+    audit(null, 'login_email_sent', email.replace(/^(.).*@/, '$1***@'), ctx.ip, countryOf(ctx.ip));
+    return { ok: true };
   }
   if (p === '/api/logout' && m === 'POST') { auth.logout(ctx); return { ok: true }; }
   if (p.startsWith('/api/admin/')) {

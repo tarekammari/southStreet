@@ -1,6 +1,10 @@
 const S = {
   en: {
     tagline: 'Private messages, voice and video calls.', signin_google: 'Continue with Google', dev_signin: 'Test sign-in (local only)',
+    or: 'or', email_ph: 'your@email.com', email_send: 'Email me a sign-in link', email_again: 'Use another e-mail',
+    email_sent: 'Check your inbox: we sent a sign-in link to {email}. It works once, for 15 minutes. Look in Spam too.',
+    email_bad: 'Enter a valid e-mail address.', email_wait: 'Too many tries. Wait a few minutes and try again.',
+    email_fail: 'The e-mail could not be sent. Try again in a few minutes.', signin_soon: 'Sign-in opens very soon. Please come back later.',
     secure_note: 'End-to-end encrypted. Your messages and calls are readable only on your devices.',
     terms_title: 'Before you start', terms_intro: 'KOVO is a private communication service. To use it you agree to:',
     terms_1: 'Use KOVO only for lawful communication. Illegal content (abuse, fraud, threats, exploitation, terrorism, drug or weapon trade) is forbidden.',
@@ -33,6 +37,10 @@ const S = {
   },
   ar: {
     tagline: 'رسائل ومكالمات صوتية ومرئية خاصة.', signin_google: 'المتابعة بحساب Google', dev_signin: 'دخول تجريبي (محلي فقط)',
+    or: 'أو', email_ph: 'بريدك@الإلكتروني.com', email_send: 'أرسل لي رابط الدخول بالبريد', email_again: 'استعمال بريد آخر',
+    email_sent: 'افتح بريدك: أرسلنا رابط الدخول إلى {email}. يعمل مرة واحدة ولمدة 15 دقيقة. تفقّد أيضاً مجلد الرسائل غير المرغوب فيها.',
+    email_bad: 'أدخل بريداً إلكترونياً صحيحاً.', email_wait: 'محاولات كثيرة. انتظر بضع دقائق ثم أعد المحاولة.',
+    email_fail: 'تعذّر إرسال البريد. أعد المحاولة بعد بضع دقائق.', signin_soon: 'سيُفتح التسجيل قريباً جداً. عُد لاحقاً من فضلك.',
     secure_note: 'تشفير تام بين الطرفين. رسائلك ومكالماتك تُقرأ على أجهزتك فقط.',
     terms_title: 'قبل البدء', terms_intro: 'KOVO خدمة تواصل خاصة. باستخدامها توافق على ما يلي:',
     terms_1: 'استعمال KOVO للتواصل المشروع فقط. يُمنع كل محتوى غير قانوني (الإساءة، الاحتيال، التهديد، الاستغلال، الإرهاب، تجارة المخدرات أو السلاح).',
@@ -65,6 +73,10 @@ const S = {
   },
   fr: {
     tagline: 'Messages, appels audio et vidéo privés.', signin_google: 'Continuer avec Google', dev_signin: 'Connexion de test (local)',
+    or: 'ou', email_ph: 'votre@email.com', email_send: 'Recevoir un lien de connexion', email_again: 'Utiliser un autre e-mail',
+    email_sent: 'Regardez votre boîte : un lien de connexion a été envoyé à {email}. Il fonctionne une fois, pendant 15 minutes. Vérifiez aussi les spams.',
+    email_bad: 'Entrez une adresse e-mail valide.', email_wait: 'Trop d’essais. Attendez quelques minutes puis réessayez.',
+    email_fail: 'L’e-mail n’a pas pu être envoyé. Réessayez dans quelques minutes.', signin_soon: 'La connexion ouvre très bientôt. Revenez plus tard.',
     secure_note: 'Chiffré de bout en bout. Vos messages et appels ne sont lisibles que sur vos appareils.',
     terms_title: 'Avant de commencer', terms_intro: 'KOVO est un service de communication privé. En l\'utilisant, vous acceptez :',
     terms_1: 'D\'utiliser KOVO uniquement pour des communications légales. Tout contenu illégal (abus, fraude, menaces, exploitation, terrorisme, trafic) est interdit.',

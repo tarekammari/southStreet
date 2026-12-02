@@ -118,11 +118,34 @@ function renderLogin(me) {
       h('p', { class: 'muted' }, t('tagline')),
       err ? h('p', { class: 'error' }, err === 'disabled' ? 'Account disabled.' : 'Sign-in was cancelled. Try again.') : null,
       me.google ? h('a', { class: 'btn google', href: '/auth/google' }, h('span', { class: 'g' }), t('signin_google')) : null,
+      me.google && me.email_login ? h('div', { class: 'or' }, h('span', {}, t('or'))) : null,
+      me.email_login ? emailForm() : null,
+      !me.google && !me.email_login && !me.dev_login ? h('p', { class: 'note' }, icon('clock'), t('signin_soon')) : null,
       dev,
       h('p', { class: 'note' }, icon('lock'), t('secure_note')),
       langPicker(),
       h('p', { class: 'legal' }, h('a', { href: '/terms' }, t('terms_read'))),
     )));
+}
+
+// Sign in with e-mail: KOVO sends a one-time link; opening it signs this person in (and creates the account).
+function emailForm() {
+  const input = h('input', { name: 'email', type: 'email', inputmode: 'email', autocomplete: 'email', placeholder: t('email_ph'), required: true });
+  const btn = h('button', { class: 'btn primary' }, icon('send'), t('email_send'));
+  const msg = h('p', { class: 'muted small', role: 'status' });
+  const form = h('form', { class: 'devform', onsubmit: async (e) => {
+    e.preventDefault();
+    btn.disabled = true; msg.className = 'muted small'; msg.textContent = '';
+    try {
+      await api('/api/login/email', { method: 'POST', body: { email: input.value.trim(), lang } });
+      form.replaceChildren(h('div', { class: 'sent' }, icon('check2'), h('p', {}, t('email_sent').replace('{email}', input.value.trim()))),
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => form.replaceWith(emailForm()) }, t('email_again')));
+    } catch (err) {
+      btn.disabled = false; msg.className = 'error small';
+      msg.textContent = t(err.status === 429 ? 'email_wait' : err.code === 'email' ? 'email_bad' : 'email_fail');
+    }
+  } }, input, btn, msg);
+  return form;
 }
 
 function langPicker() {
