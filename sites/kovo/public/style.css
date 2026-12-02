@@ -1,15 +1,15 @@
 /* KOVO — light, calm, fast. One stylesheet, no web fonts (system UI fonts load instantly). */
 :root {
   --bg: #f6f7fb; --panel: #ffffff; --panel-2: #f1f3f8; --line: #e6e8f0; --text: #12141a; --muted: #6b7280;
-  --accent: #5b4bff; --accent-2: #12c2a6; --accent-soft: #eeecff; --out: #5b4bff; --out-text: #fff; --in: #ffffff;
+  --accent: #d70015; --accent-2: #12c2a6; --accent-soft: #ffeceb; --out: #d70015; --out-text: #fff; --in: #ffffff;
   --danger: #e5484d; --ok: #12a37f; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.06);
-  --radius: 18px; --grad: linear-gradient(135deg, #5b4bff 0%, #7b5cff 45%, #12c2a6 100%);
+  --radius: 18px; --grad: linear-gradient(135deg, #ff3b30 0%, #d70015 50%, #8c000b 100%);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0b0d12; --panel: #13161d; --panel-2: #1a1e27; --line: #232835; --text: #eceef3; --muted: #8b93a7;
-    --accent: #8b7dff; --accent-soft: #221f3d; --out: #5b4bff; --in: #1a1e27; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    --accent: #ff4d4f; --accent-soft: #3a1416; --out: #c10013; --in: #1a1e27; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
     color-scheme: dark;
   }
 }
@@ -29,12 +29,10 @@ a { color: var(--accent); }
 .accent { color: var(--accent) !important; }
 .center { height: 100%; display: grid; place-items: center; align-content: center; gap: 16px; }
 
-/* logo: a rounded tile with two interlocking rings (two people connected) */
-.logo { width: 36px; height: 36px; border-radius: 11px; background: var(--grad); position: relative; flex: none; box-shadow: 0 6px 18px rgba(91,75,255,.35); }
-.logo::before, .logo::after { content: ""; position: absolute; top: 50%; width: 42%; height: 42%; border: 3px solid #fff; border-radius: 50%; transform: translateY(-50%); }
-.logo::before { left: 17%; } .logo::after { right: 17%; border-color: rgba(255,255,255,.75); }
-.logo.sm { width: 24px; height: 24px; border-radius: 8px; box-shadow: none; } .logo.sm::before, .logo.sm::after { border-width: 2px; }
-.logo.big { width: 76px; height: 76px; border-radius: 24px; } .logo.big::before, .logo.big::after { border-width: 5px; }
+/* logo: the KOVO app icon (the K on the red card), made by brand/make-brand.py */
+.logo { width: 36px; height: 36px; border-radius: 22%; background: url(/static/icon-192.png) center / cover no-repeat; flex: none; box-shadow: 0 6px 18px rgba(215,0,21,.3); }
+.logo.sm { width: 24px; height: 24px; box-shadow: none; }
+.logo.big { width: 76px; height: 76px; }
 
 /* buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 14px; font-weight: 600; text-decoration: none; transition: transform .08s, background .15s; }
@@ -48,7 +46,7 @@ a { color: var(--accent); }
 
 /* sign-in + terms */
 .welcome { height: 100%; overflow: auto; display: grid; place-items: center; padding: 24px 16px; background:
-  radial-gradient(1200px 500px at 10% -10%, rgba(91,75,255,.14), transparent 60%), radial-gradient(900px 500px at 110% 110%, rgba(18,194,166,.12), transparent 60%), var(--bg); }
+  radial-gradient(1200px 500px at 10% -10%, rgba(215,0,21,.10), transparent 60%), radial-gradient(900px 500px at 110% 110%, rgba(18,194,166,.12), transparent 60%), var(--bg); }
 .welcome-card { width: min(420px, 100%); background: var(--panel); border-radius: 28px; padding: 36px 28px; box-shadow: var(--shadow); display: grid; gap: 14px; justify-items: center; text-align: center; }
 .welcome-card h1 { margin: 6px 0 0; font-size: 30px; letter-spacing: .14em; }
 .welcome-card p { margin: 0; }
