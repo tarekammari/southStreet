@@ -27,7 +27,8 @@ class PushService : FirebaseMessagingService() {
                 if (MainActivity.visible) return
                 // Old pushes (the phone was offline) must not ring.
                 val ts = d["ts"]?.toLongOrNull() ?: 0L
-                if (ts > 0 && System.currentTimeMillis() - ts > 45_000) return
+                // (A little slack: the phone's clock may be off by a bit.)
+                if (ts > 0 && System.currentTimeMillis() - ts > 90_000) return
                 Calls.ring(this, name, d["from"].orEmpty(), d["call"].orEmpty(), d["video"] == "1")
             }
             "call_end" -> Calls.stop(this, d["call"].orEmpty(), missedFrom = name)

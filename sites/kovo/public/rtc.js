@@ -20,7 +20,7 @@ const VIDEO = (facing = 'user', low = false) => ({
 function tuneOpus(sdp, low) {
   const pt = sdp.match(/a=rtpmap:(\d+) opus\/48000/i)?.[1];
   if (!pt) return sdp;
-  const params = `minptime=10;useinbandfec=1;usedtx=${low ? 1 : 0};stereo=0;sprop-stereo=0;maxaveragebitrate=${low ? 16000 : 32000};maxplaybackrate=48000`;
+  const params = `minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=${low ? 16000 : 32000};maxplaybackrate=48000`;
   const fmtp = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
   return fmtp.test(sdp) ? sdp.replace(fmtp, `a=fmtp:${pt} ${params}`) : sdp.replace(`a=rtpmap:${pt} opus/48000/2`, `a=rtpmap:${pt} opus/48000/2\r\na=fmtp:${pt} ${params}`);
 }
@@ -47,6 +47,15 @@ const tuneSdp = (sdp, low) => tuneVideo(tuneOpus(sdp, low));
 
 function preferVideoCodecs(pc) {
   if (!globalThis.RTCRtpSender?.getCapabilities) return;
+  // Voice: RED sends each bit of speech twice (in the next packet too), so a lost packet costs no sound.
+  const acaps = RTCRtpSender.getCapabilities('audio')?.codecs || [];
+  const arank = (c) => { const m = c.mimeType.toLowerCase(); return m === 'audio/red' ? 0 : m === 'audio/opus' ? 1 : 2; };
+  const asorted = [...acaps].sort((a, b) => arank(a) - arank(b));
+  for (const t of pc.getTransceivers()) {
+    if (t.receiver.track?.kind === 'audio' && t.setCodecPreferences && acaps.some((c) => c.mimeType.toLowerCase() === 'audio/red')) {
+      try { t.setCodecPreferences(asorted); } catch { /* keep the browser's order */ }
+    }
+  }
   const caps = RTCRtpSender.getCapabilities('video')?.codecs || [];
   const order = av1Fast ? ['video/av1', 'video/vp9', 'video/h264', 'video/vp8'] : ['video/vp9', 'video/h264', 'video/vp8', 'video/av1'];
   const rank = (c) => { const i = order.indexOf(c.mimeType.toLowerCase()); return i < 0 ? 9 : i; };
@@ -191,6 +200,10 @@ export class Call {
       const p = s.getParameters();
       if (!p.encodings?.length) p.encodings = [{}];
       if (s.track.kind === 'video') {
+        // A very bad line: pause our video so the voice stays clear (like a normal phone call); back when the line recovers.
+        const pause = level <= 0.1 ? true : level >= 0.2 ? false : !!this.videoPaused;
+        if (pause !== !!this.videoPaused) { this.videoPaused = pause; this.onVideoPaused?.(pause); }
+        p.encodings[0].active = !pause;
         p.encodings[0].maxBitrate = Math.round(150_000 + 2_350_000 * level);
         // Weak line: keep the picture sharp, give up smoothness first; only a very bad line shrinks it.
         p.encodings[0].scaleResolutionDownBy = level < 0.2 ? 2 : level < 0.35 ? 1.5 : 1;
@@ -211,8 +224,9 @@ export class Call {
     this.statsTimer = setInterval(async () => {
       if (!this.pc) return;
       const stats = await this.pc.getStats();
-      let lost = 0, sent = 0, rtt = 0;
+      let lost = 0, sent = 0, rtt = 0, abr = 0;
       stats.forEach((r) => {
+        if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') abr = r.availableOutgoingBitrate || 0;
         if (r.type === 'remote-inbound-rtp') { lost += r.packetsLost || 0; rtt = Math.max(rtt, r.roundTripTime || 0); }
         if (r.type === 'outbound-rtp') sent += r.packetsSent || 0;
       });
@@ -220,7 +234,9 @@ export class Call {
       lastLost = lost; lastSent = sent;
       const loss = ds > 0 ? dl / ds : 0;
       const cap = this.low ? 0.3 : 1;
-      const next = loss > 0.08 || rtt > 0.6 ? Math.max(0.1, level * 0.6) : loss < 0.02 && rtt < 0.3 ? Math.min(cap, level + 0.1) : level;
+      let next = loss > 0.08 || rtt > 0.6 ? Math.max(0.1, level * 0.6) : loss < 0.02 && rtt < 0.3 ? Math.min(cap, level + 0.1) : level;
+      // The browser's own estimate of the line's speed: never ask for more than ~85% of it (voice comes first).
+      if (abr) next = Math.min(next, Math.max(0.1, (abr * 0.85 - 190_000) / 2_350_000));
       if (Math.abs(next - level) > 0.05) { level = next; this.tune(level); }
       this.onQuality?.(loss > 0.08 || rtt > 0.6 ? 'poor' : loss > 0.03 || rtt > 0.35 ? 'fair' : 'good');
     }, 2000);

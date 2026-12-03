@@ -495,7 +495,8 @@ function renderMain() {
           h('button', { class: 'me', onclick: openSettings, 'aria-label': t('settings') }, avatar(st.me, 34))),
         h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search'), value: st.filter, oninput: (e) => { st.filter = e.target.value.toLowerCase(); renderList(); } })),
         h('div', { class: 'offline-bar' }, t('offline_banner')),
-        h('div', { id: 'list', class: 'list' })),
+        h('div', { id: 'list', class: 'list' }),
+        h('nav', { class: 'tabs', id: 'tabs' })),
       h('main', { id: 'chat', class: 'chat' }, emptyChat())));
   renderList();
   if (st.active) openChat(st.active);
@@ -506,9 +507,48 @@ function emptyChat() {
     h('p', { class: 'e2e' }, icon('lock'), t('e2e_banner')));
 }
 
+// Bottom tabs: Chats and Calls.
+function renderTabs() {
+  const nav = $('#tabs');
+  if (!nav) return;
+  const unread = [...st.chats.values()].reduce((n, c) => n + (c.unread || 0), 0);
+  const cur = st.tab || 'chats';
+  const tab = (id, ic, label, badge) => h('button', { class: 'tab' + (cur === id ? ' on' : ''), 'aria-current': cur === id ? 'page' : null,
+    onclick: () => { st.tab = id; $('#list').scrollTop = 0; renderList(); } }, h('span', { class: 'tab-ic' }, icon(ic), badge ? h('i', { class: 'badge' }, badge) : null), h('b', {}, label));
+  nav.replaceChildren(tab('chats', 'chat', t('tab_chats'), unread), tab('calls', 'phone', t('tab_calls'), 0));
+}
+
+// The Calls tab: every call, newest first; tap the icon to call back, the row to open the chat.
+async function renderCalls() {
+  const list = $('#list');
+  const calls = await S.callMsgs();
+  if (st.tab !== 'calls') return;
+  const kids = [];
+  for (const m of calls) {
+    const c = st.contacts.get(m.chat);
+    if (!c) continue;
+    if (st.filter && !c.name.toLowerCase().includes(st.filter) && !(c.username || '').includes(st.filter.replace(/^@/, ''))) continue;
+    const missed = !m.mine && (m.reason === 'missed' || m.reason === 'declined');
+    const when = (fmtDay(m.ts) === t('today') ? t('today') : fmtDay(m.ts)) + ', ' + fmtTime(m.ts);
+    const can = !c.blocked && !c.pending;
+    kids.push(h('div', { class: 'row call-row', role: 'button', tabindex: 0, onclick: () => { st.tab = 'chats'; openChat(c.id); } },
+      avatar(c),
+      h('div', { class: 'row-main' },
+        h('b', { class: missed ? 'danger' : '' }, h('bdi', {}, c.name)),
+        h('small', { class: 'call-when' }, h('span', { class: 'dir ' + (missed ? 'missed' : 'ok') }, icon(m.mine ? 'arrowout' : 'arrowin')), when,
+          m.dur ? ' · ' + fmtDur(m.dur) : '')),
+      can ? h('button', { class: 'qcall', title: t(m.video ? 'video_call' : 'voice_call'), 'aria-label': t(m.video ? 'video_call' : 'voice_call') + ' · ' + c.name,
+        onclick: (e) => { e.stopPropagation(); startCall(c.id, !!m.video); } }, icon(m.video ? 'video' : 'phone')) : null));
+  }
+  if (!kids.length) kids.push(h('div', { class: 'list-empty' }, h('p', { class: 'muted' }, t('no_calls'))));
+  list.replaceChildren(h('div', { class: 'sec' }, t('recent_calls')), ...kids);
+}
+
 function renderList() {
   const list = $('#list');
   if (!list) return;
+  renderTabs();
+  if (st.tab === 'calls') { renderCalls(); return; }
   const items = [...st.contacts.values()].map((c) => ({ c, chat: st.chats.get(c.id) || { ts: 0 } }))
     .filter(({ c }) => !st.filter || c.name.toLowerCase().includes(st.filter) || (c.email || '').includes(st.filter) || (c.username || '').includes(st.filter.replace(/^@/, '')))
     .sort((a, b) => (b.chat.ts || 0) - (a.chat.ts || 0) || a.c.name.localeCompare(b.c.name));
@@ -1242,16 +1282,29 @@ function callScreen(c, call, outgoing) {
   const quality = h('i', { class: 'q' });
   const timer = h('b', { class: 'timer' });
   let tick;
-  const top = h('div', { class: 'call-top' }, h('small', {}, icon('lock'), 'KOVO · E2E'), avatar(c, 112), h('h2', {}, c.name), status, timer);
+  const top = h('div', { class: 'call-top' }, h('small', {}, icon('lock'), t('e2e_short')), avatar(c, 112), h('h2', {}, c.name), status, timer);
   const btn = (ic, label, fn, cls = '') => h('button', { class: 'round ' + cls, onclick: fn, 'aria-label': label }, icon(ic), h('span', {}, label));
+  // Speaker (the Android app only: a web page cannot switch between earpiece and loudspeaker).
+  const A = window.KovoAndroid;
+  let speakerOn = !!call.video;
+  const setSpeaker = () => { try { A.setSpeaker(speakerOn); } catch { /* old app */ } };
+  const spkB = A?.setSpeaker ? btn('speaker', t('speaker'), () => { speakerOn = !speakerOn; spkB.classList.toggle('on', speakerOn); setSpeaker(); }) : null;
+  spkB?.classList.toggle('on', speakerOn);
+  if (spkB) setSpeaker();
+  // Minimize: back to the chats while the call goes on; the green bar brings it back.
+  const miniTime = h('b', {});
+  const miniBar = h('button', { class: 'mini-bar', onclick: () => el.classList.remove('mini') }, icon(call.video ? 'video' : 'phone'), h('span', {}, t('back_to_call'), ' · ', c.name), miniTime);
+  const miniB = h('button', { class: 'call-mini-btn', 'aria-label': t('minimize'), title: t('minimize'), onclick: () => el.classList.add('mini') }, icon('mini'));
+  const weak = h('div', { class: 'call-weak' }, t('video_paused'));
   const muteB = btn('mic', t('mute'), () => { const m = call.toggleMute(); muteB.classList.toggle('on', m); muteB.firstChild.replaceWith(icon(m ? 'micoff' : 'mic')); });
   const camB = btn('video', t('camera'), () => { const off = call.toggleCamera(); camB.classList.toggle('on', off); camB.firstChild.replaceWith(icon(off ? 'camoff' : 'video')); });
   const flipB = btn('flip', t('flip'), () => call.flip());
   const lowB = btn('leaf', t('low_data'), () => { call.setLowData(!call.low); lowB.classList.toggle('on', call.low); });
   const endB = btn('hangup', t('end'), () => call.hangup(), 'red');
   const el = h('div', { class: 'call' + (call.video ? ' is-video' : '') },
-    h('div', { class: 'call-bg' }), remoteV, remoteA, localV, top, quality,
-    h('div', { class: 'call-actions' }, muteB, call.video ? camB : null, call.video ? flipB : null, lowB, endB));
+    h('div', { class: 'call-bg' }), remoteV, remoteA, localV, miniB, top, quality, weak, miniBar,
+    h('div', { class: 'call-actions panel' }, spkB, call.video ? camB : null, muteB, call.video ? flipB : null, lowB, endB));
+  call.onVideoPaused = (p) => el.classList.toggle('weak', p);
   document.body.append(el);
   movablePip(el, localV, remoteV);
   if (outgoing) ring('out');
@@ -1267,7 +1320,7 @@ function callScreen(c, call, outgoing) {
       try { window.KovoAndroid?.callState(true, !!call.video); } catch { /* not the app */ }
       stopRing(); status.textContent = '';
       const t0 = Date.now();
-      tick = setInterval(() => { timer.textContent = fmtDur(Math.floor((Date.now() - t0) / 1000)); }, 1000);
+      tick = setInterval(() => { timer.textContent = miniTime.textContent = fmtDur(Math.floor((Date.now() - t0) / 1000)); }, 1000);
     }
   };
   call.onEnd = async (reason, dur) => {
@@ -1276,7 +1329,9 @@ function callScreen(c, call, outgoing) {
     status.textContent = t(reason === 'busy' ? 'call_busy' : reason === 'declined' ? 'call_declined' : reason === 'failed' ? 'call_failed' : reason === 'no_answer' ? 'no_answer' : 'call_ended');
     if (reason === 'busy') tone([480, 620], 0.4, 0.05);
     st.call = null;
+    el.classList.remove('mini');
     await addLocal(c.id, { t: 'call', video: call.video, mine: outgoing, reason: dur ? 'ended' : reason, dur });
+    if (st.tab === 'calls') renderList();
     setTimeout(() => el.remove(), 1200);
   };
 }

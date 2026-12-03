@@ -198,8 +198,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun callState(active: Boolean, video: Boolean) = runOnUiThread {
             inCall = active
             val svc = Intent(this@MainActivity, CallService::class.java).putExtra("video", video)
-            if (active) ContextCompat.startForegroundService(this@MainActivity, svc)
-            else { stopService(svc); setShowWhenLocked(false); setTurnScreenOn(false) }
+            if (active) { ContextCompat.startForegroundService(this@MainActivity, svc); CallAudio.start(this@MainActivity) }
+            else { stopService(svc); CallAudio.stop(this@MainActivity); setShowWhenLocked(false); setTurnScreenOn(false) }
         }
+        @JavascriptInterface fun setSpeaker(on: Boolean) = runOnUiThread { CallAudio.speaker(this@MainActivity, on) }
     }
 }

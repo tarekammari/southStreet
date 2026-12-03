@@ -44,6 +44,12 @@ export async function chatMsgs(chat, limit = 200) {
   });
 }
 
+// The call history: the call entries kept in the conversations, newest first.
+export async function callMsgs(limit = 150) {
+  const all = await req((await store('msgs')).getAll());
+  return all.filter((m) => m.t === 'call').sort((a, b) => b.ts - a.ts).slice(0, limit);
+}
+
 export const putChat = async (c) => req((await store('chats', 'readwrite')).put(c));
 export const getChat = async (id) => req((await store('chats')).get(id));
 export const allChats = async () => req((await store('chats')).getAll());
