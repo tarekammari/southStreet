@@ -68,7 +68,7 @@ object Calls {
         val answer = PendingIntent.getActivity(ctx, 2, answerIntent(ctx, callId), flags)
         val decline = PendingIntent.getBroadcast(ctx, 3, Intent(ctx, DeclineReceiver::class.java).putExtra("call", callId), flags)
         val caller = Person.Builder().setName(name).setImportant(true).build()
-        val n = NotificationCompat.Builder(ctx, KovoApp.CH_CALLS)
+        val n = NotificationCompat.Builder(ctx, KovoApp.callChannel(ctx))
             .setSmallIcon(R.drawable.ic_stat_kovo)
             .setColor(0xFF16A34A.toInt())
             .setContentTitle(name)

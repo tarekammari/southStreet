@@ -16,4 +16,7 @@
     <string name="fsi_text">حتى ترنّ مكالمات KOVO على كامل الشاشة حتى والهاتف مقفل، اسمح لـ KOVO باستعمال الإشعارات بملء الشاشة.</string>
     <string name="fsi_open">سماح</string>
     <string name="later">لاحقاً</string>
+    <string name="ring_kovo">KOVO</string>
+    <string name="ring_zorna">زرنة سوفية</string>
+    <string name="ring_majd">مجد</string>
 </resources>

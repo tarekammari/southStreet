@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun pushToken(): String = KovoApp.token(this@MainActivity)
         @JavascriptInterface fun pushReady(): Boolean = KovoApp.pushConfigured()
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+        @JavascriptInterface fun setRingtone(id: String) = KovoApp.setRing(this@MainActivity, id)
         @JavascriptInterface fun callState(active: Boolean, video: Boolean) = runOnUiThread {
             inCall = active
             val svc = Intent(this@MainActivity, CallService::class.java).putExtra("video", video)

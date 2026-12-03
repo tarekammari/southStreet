@@ -17,4 +17,7 @@
     <string name="fsi_text">So that KOVO calls ring with a full screen even when the phone is locked, allow KOVO to use full-screen notifications.</string>
     <string name="fsi_open">Allow</string>
     <string name="later">Later</string>
+    <string name="ring_kovo">KOVO</string>
+    <string name="ring_zorna">Zorna (Souf)</string>
+    <string name="ring_majd">Majd</string>
 </resources>

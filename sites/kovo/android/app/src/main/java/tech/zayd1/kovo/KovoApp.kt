@@ -22,22 +22,47 @@ class KovoApp : Application() {
     }
 
     companion object {
-        const val CH_CALLS = "kovo_calls_v1"
+        // Android fixes a channel's sound when it is made, so each ringtone has its own call channel.
+        val RINGS = listOf("kovo", "zorna", "majd")
+        private const val OLD_CALLS = "kovo_calls_v1"
         const val CH_MSGS = "kovo_messages_v1"
         const val CH_ACTIVE = "kovo_active_call_v1"
         const val PREFS = "kovo"
 
-        fun ringtone(ctx: Context): Uri = Uri.parse("android.resource://${ctx.packageName}/${R.raw.kovo_ring}")
+        private fun rawOf(id: String) = when (id) {
+            "zorna" -> R.raw.ring_zorna
+            "majd" -> R.raw.ring_majd
+            else -> R.raw.ring_kovo
+        }
+        private fun labelOf(id: String) = when (id) {
+            "zorna" -> R.string.ring_zorna
+            "majd" -> R.string.ring_majd
+            else -> R.string.ring_kovo
+        }
+
+        fun ringId(ctx: Context): String =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ring", "kovo").takeIf { it in RINGS } ?: "kovo"
+
+        fun setRing(ctx: Context, id: String) {
+            if (id in RINGS) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("ring", id).apply()
+        }
+
+        /** The call channel for the chosen ringtone. */
+        fun callChannel(ctx: Context) = "kovo_calls_${ringId(ctx)}_v2"
 
         fun channels(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            val calls = NotificationChannel(CH_CALLS, ctx.getString(R.string.ch_calls), NotificationManager.IMPORTANCE_HIGH).apply {
-                setSound(ringtone(ctx), AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 700, 500, 700, 500, 700)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            nm.deleteNotificationChannel(OLD_CALLS)
+            val calls = RINGS.map { id ->
+                NotificationChannel("kovo_calls_${id}_v2", ctx.getString(R.string.ch_calls) + " · " + ctx.getString(labelOf(id)),
+                    NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(Uri.parse("android.resource://${ctx.packageName}/${rawOf(id)}"), AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 700, 500, 700, 500, 700)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
             }
             val msgs = NotificationChannel(CH_MSGS, ctx.getString(R.string.ch_messages), NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
@@ -45,7 +70,7 @@ class KovoApp : Application() {
             val active = NotificationChannel(CH_ACTIVE, ctx.getString(R.string.ch_active), NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
             }
-            nm.createNotificationChannels(listOf(calls, msgs, active))
+            nm.createNotificationChannels(calls + listOf(msgs, active))
         }
 
         fun pushConfigured() = BuildConfig.FB_APP_ID.isNotBlank() && BuildConfig.FB_API_KEY.isNotBlank()

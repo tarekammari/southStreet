@@ -127,6 +127,18 @@ function applyTheme(pref = themePref()) {
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (themePref() === 'auto') applyTheme(); });
 applyTheme();
+// Ringtone choice: tapping one plays it and keeps it (also for the Android app, which rings while closed).
+function ringPicker() {
+  const wrap = h('div', { class: 'langs' });
+  const draw = () => wrap.replaceChildren(...RINGS.map((k) => h('button', { class: k === ringPref() ? 'on' : '', onclick: () => {
+    try { localStorage.setItem('kovo-ring', k); } catch { /* ignore */ }
+    try { window.KovoAndroid?.setRingtone?.(k); } catch { /* older app */ }
+    playRing(k, false).catch(() => {}); draw();
+  } }, t('ring_' + k))));
+  draw();
+  return wrap;
+}
+
 function themePicker() {
   const wrap = h('div', { class: 'langs' });
   const draw = () => wrap.replaceChildren(...THEMES.map((k) => h('button', { class: k === themePref() ? 'on' : '', onclick: () => {
@@ -154,6 +166,7 @@ function androidPush() {
   const send = (tok) => { if (tok) api('/api/push', { method: 'POST', body: { token: tok, device: st.device.id } }).catch(() => {}); };
   window.kovoPushToken = send;
   try { send(A.pushToken()); } catch { /* old app */ }
+  try { A.setRingtone?.(ringPref()); } catch { /* old app */ }
 }
 
 function keepInvite() {
@@ -994,7 +1007,7 @@ async function openSettings() {
     } }, t('save')),
     h('div', { class: 'sec' }, t('language')), langPicker(),
     h('div', { class: 'sec' }, t('appearance')), themePicker(),
-    h('button', { class: 'menu-item', onclick: () => { try { kovoRing(); } catch { /* no audio */ } } }, icon('bell'), t('ring_test')),
+    h('div', { class: 'sec' }, t('ringtone')), ringPicker(),
     'Notification' in window && Notification.permission === 'default' ? h('button', { class: 'menu-item', onclick: (e) => { Notification.requestPermission(); e.currentTarget.remove(); } }, icon('bell'), 'Notifications') : null,
     h('div', { class: 'sec' }, t('devices')), devs,
     h('button', { class: 'menu-item', onclick: () => { w.close(); openQr('mine'); } }, icon('qr'), t('my_qr')),
@@ -1030,41 +1043,42 @@ function tone(freqs, dur, gain = 0.08, at = 0, type = 'sine') {
   }
 }
 function beep() { try { if (!document.hidden && st.active) return; tone([880], 0.12, 0.05); tone([1320], 0.18, 0.04, 0.1); } catch { /* no audio */ } }
-// A soft snare tap (filtered noise), for the KOVO ringtone.
-let noiseBuf;
-function snare(at, gain) {
-  const c = audioCtx(), t0 = c.currentTime + at;
-  if (!noiseBuf) {
-    noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 0.2), c.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-  n.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.8;
-  g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
-  n.connect(f).connect(g).connect(c.destination); n.start(t0); n.stop(t0 + 0.13);
+// Ringtones: sound files made by scripts/make-ringtones.py (the Android app has the same ones).
+const RINGS = ['kovo', 'zorna', 'majd'];
+const ringPref = () => { try { const v = localStorage.getItem('kovo-ring'); return RINGS.includes(v) ? v : 'kovo'; } catch { return 'kovo'; } };
+const ringBufs = {};
+async function ringBuffer(id) {
+  if (!ringBufs[id]) ringBufs[id] = fetch('/static/ring-' + id + '.wav').then((r) => r.arrayBuffer()).then((b) => audioCtx().decodeAudioData(b));
+  try { return await ringBufs[id]; } catch (e) { delete ringBufs[id]; throw e; }
 }
-// KOVO's own ringtone (an original tune, kept quiet): a light march-like drum roll, then a short phrase in D minor.
-function kovoRing() {
-  [[0, 0.05], [0.12, 0.025], [0.24, 0.03], [0.36, 0.05], [0.6, 0.03], [0.72, 0.045]].forEach(([at, g]) => snare(at, g));
-  const D4 = 293.7, E4 = 329.6, F4 = 349.2, G4 = 392, A4 = 440, C5 = 523.3;
-  [[D4, 0.95, 0.22], [F4, 1.18, 0.22], [A4, 1.41, 0.34], [C5, 1.78, 0.18], [A4, 1.98, 0.2], [G4, 2.2, 0.22], [E4, 2.44, 0.22], [D4, 2.68, 0.55]]
-    .forEach(([f, at, d]) => { tone([f], d, 0.055, at, 'triangle'); tone([f * 2], d * 0.8, 0.012, at); });
+let ringSrc = null, ringTimer, ringToken = 0;
+function stopSound() { try { ringSrc?.stop(); } catch { /* already stopped */ } ringSrc = null; }
+// Play a ringtone once (loop = false) or until stopRing().
+async function playRing(id, loop) {
+  const my = ++ringToken;
+  stopSound();
+  const c = audioCtx();
+  if (c.state === 'suspended') c.resume().catch(() => {});
+  const buf = await ringBuffer(id);
+  if (my !== ringToken) return;
+  const src = c.createBufferSource();
+  src.buffer = buf; src.loop = !!loop;
+  src.connect(c.destination); src.start();
+  ringSrc = src;
 }
-let ringTimer;
 function ring(kind) {
   stopRing();
-  const play = () => {
-    try {
-      if (kind === 'in') kovoRing();
-      else tone([425], 1.0, 0.05);
-    } catch { /* no audio */ }
-  };
-  play();
-  ringTimer = setInterval(play, kind === 'in' ? 4200 : 4000);
-  if (kind === 'in') navigator.vibrate?.([400, 300, 400, 300]);
+  if (kind === 'in') {
+    playRing(ringPref(), true).catch(() => {});
+    navigator.vibrate?.([400, 300, 400, 300]);
+    ringTimer = setInterval(() => navigator.vibrate?.([400, 300, 400, 300]), 4200);
+  } else {
+    const play = () => { try { tone([425], 1.0, 0.05); } catch { /* no audio */ } };
+    play();
+    ringTimer = setInterval(play, 4000);
+  }
 }
-function stopRing() { clearInterval(ringTimer); navigator.vibrate?.(0); }
+function stopRing() { clearInterval(ringTimer); ringToken++; stopSound(); navigator.vibrate?.(0); }
 
 // ---------------------------------------------------------------- calls
 async function iceServers() {

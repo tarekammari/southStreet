@@ -16,4 +16,7 @@
     <string name="fsi_text">Pour que les appels KOVO sonnent en plein écran même téléphone verrouillé, autorisez KOVO à utiliser les notifications plein écran.</string>
     <string name="fsi_open">Autoriser</string>
     <string name="later">Plus tard</string>
+    <string name="ring_kovo">KOVO</string>
+    <string name="ring_zorna">Zorna (Souf)</string>
+    <string name="ring_majd">Majd</string>
 </resources>
