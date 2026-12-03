@@ -4,6 +4,7 @@ import * as S from './store.js';
 import { Call } from './rtc.js';
 import { icon } from './icons.js';
 import { qrSvg } from './qr.js';
+import { startSharpen, sharpenSupported } from './sharpen.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -137,6 +138,14 @@ function ringPicker() {
   } }, t('ring_' + k))));
   draw();
   return wrap;
+}
+
+// Sharpen video (beta): on by default where the phone's graphics chip can do it.
+const sharpenOn = () => { try { return localStorage.getItem('kovo-sharpen') !== '0'; } catch { return true; } };
+function sharpenToggle() {
+  if (!sharpenSupported()) return null;
+  const box = h('input', { type: 'checkbox', checked: sharpenOn(), onchange: (e) => { try { localStorage.setItem('kovo-sharpen', e.target.checked ? '1' : '0'); } catch { /* ignore */ } } });
+  return h('label', { class: 'switch-row' }, h('span', {}, h('b', {}, t('sharpen')), h('small', {}, t('sharpen_text'))), box);
 }
 
 function themePicker() {
@@ -1075,6 +1084,7 @@ async function openSettings() {
     h('div', { class: 'sec' }, t('language')), langPicker(),
     h('div', { class: 'sec' }, t('appearance')), themePicker(),
     h('div', { class: 'sec' }, t('ringtone')), ringPicker(),
+    h('div', { class: 'sec' }, t('video_sec')), sharpenToggle(),
     'Notification' in window && Notification.permission === 'default' ? h('button', { class: 'menu-item', onclick: (e) => { Notification.requestPermission(); e.currentTarget.remove(); } }, icon('bell'), 'Notifications') : null,
     h('div', { class: 'sec' }, t('devices')), devs,
     h('button', { class: 'menu-item', onclick: () => { w.close(); openQr('mine'); } }, icon('qr'), t('my_qr')),
@@ -1297,6 +1307,8 @@ function movablePip(el, localV, remoteV) {
 function callScreen(c, call, outgoing) {
   $('.call')?.remove();
   const remoteV = h('video', { class: 'remote full', autoplay: true, playsinline: true });
+  const sharpC = h('canvas', { class: 'remote-sharp', 'aria-hidden': 'true' });
+  let stopSharpen = null;
   const localV = h('video', { class: 'local pip', autoplay: true, playsinline: true, muted: true });
   localV.muted = true;
   const remoteA = h('audio', { autoplay: true });
@@ -1329,7 +1341,7 @@ function callScreen(c, call, outgoing) {
   const lowB = btn('leaf', t('low_data'), () => { call.setLowData(!call.low); lowB.classList.toggle('on', call.low); });
   const endB = btn('hangup', t('end'), () => call.hangup(), 'red');
   const el = h('div', { class: 'call' + (call.video ? ' is-video' : '') },
-    h('div', { class: 'call-bg' }), remoteV, remoteA, localV, miniB, top, quality, weak, miniBar,
+    h('div', { class: 'call-bg' }), remoteV, sharpC, remoteA, localV, miniB, top, quality, weak, miniBar,
     h('div', { class: 'call-actions panel' }, spkB, call.video ? camB : null, muteB, call.video ? flipB : null, lowB, endB));
   call.onVideoPaused = (p) => el.classList.toggle('weak', p);
   document.body.append(el);
@@ -1338,7 +1350,16 @@ function callScreen(c, call, outgoing) {
   call.onLocalStream = (s) => { localV.srcObject = s; };
   call.onRemoteStream = (s) => {
     remoteA.srcObject = s;
-    if (s.getVideoTracks().length) { remoteV.srcObject = s; el.classList.add('has-video'); }
+    if (s.getVideoTracks().length) {
+      remoteV.srcObject = s; el.classList.add('has-video');
+      // Sharpen a small incoming picture on this phone (beta); turns itself off if the phone is too slow.
+      if (!stopSharpen && sharpenOn() && sharpenSupported()) {
+        stopSharpen = startSharpen(remoteV, sharpC, {
+          onState: (on) => el.classList.toggle('sharp', on),
+          onSlow: () => { el.classList.remove('sharp'); toast(t('sharpen_slow')); },
+        });
+      }
+    }
   };
   call.onQuality = (q) => { quality.className = 'q ' + q; };
   call.onState = (s) => {
@@ -1353,6 +1374,7 @@ function callScreen(c, call, outgoing) {
   call.onEnd = async (reason, dur) => {
     try { window.KovoAndroid?.callState(false, false); } catch { /* not the app */ }
     stopRing(); clearInterval(tick);
+    stopSharpen?.(); stopSharpen = null;
     status.textContent = t(reason === 'busy' ? 'call_busy' : reason === 'declined' ? 'call_declined' : reason === 'failed' ? 'call_failed' : reason === 'no_answer' ? 'no_answer' : 'call_ended');
     if (reason === 'busy') tone([480, 620], 0.4, 0.05);
     st.call = null;

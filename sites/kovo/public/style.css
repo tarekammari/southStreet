@@ -298,6 +298,12 @@ img.blur { filter: blur(10px); } img.gone { opacity: .3; }
 .round.red .ic { background: var(--danger); } .round.green .ic { background: #1fbf75; animation: bounce 1.2s infinite; }
 @keyframes bounce { 50% { transform: translateY(-6px); } }
 .call video.remote { display: none; background: #000; }
+.call canvas.remote-sharp { display: none; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none; background: #000; }
+.call.has-video.sharp:not(.swap) canvas.remote-sharp { display: block; }
+.call.has-video.sharp:not(.swap) video.remote.full { opacity: 0; }
+.switch-row { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; cursor: pointer; }
+.switch-row span { flex: 1; display: grid; gap: 2px; } .switch-row small { color: var(--muted); font-size: 12.5px; }
+.switch-row input { width: 22px; height: 22px; accent-color: #16a34a; flex: none; }
 .call.has-video video.remote { display: block; }
 .call.has-video .call-top .av { display: none; }
 .call.has-video .call-top { text-shadow: 0 1px 6px rgba(0,0,0,.6); }
