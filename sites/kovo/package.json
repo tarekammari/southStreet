@@ -1,6 +1,6 @@
 {
   "name": "kovo",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "KOVO — end-to-end encrypted messages, voice and video calls. The server only keeps accounts and passes sealed envelopes.",
   "type": "module",

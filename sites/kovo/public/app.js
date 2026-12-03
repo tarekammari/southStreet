@@ -1323,6 +1323,7 @@ function callScreen(c, call, outgoing) {
   const remoteA = h('audio', { autoplay: true });
   const status = h('p', { class: 'status' }, t(outgoing ? 'calling' : 'connecting'));
   const quality = h('i', { class: 'q' });
+  const lineInfo = h('small', { class: 'line-info', dir: 'ltr' });
   const timer = h('b', { class: 'timer' });
   let tick;
   const top = h('div', { class: 'call-top' }, h('small', {}, icon('lock'), t('e2e_short')), avatar(c, 112), h('h2', {}, c.name), status, timer);
@@ -1350,7 +1351,7 @@ function callScreen(c, call, outgoing) {
   const lowB = btn('leaf', t('low_data'), () => { call.setLowData(!call.low); lowB.classList.toggle('on', call.low); });
   const endB = btn('hangup', t('end'), () => call.hangup(), 'red');
   const el = h('div', { class: 'call' + (call.video ? ' is-video' : '') },
-    h('div', { class: 'call-bg' }), remoteV, sharpC, remoteA, localV, miniB, top, quality, weak, miniBar,
+    h('div', { class: 'call-bg' }), remoteV, sharpC, remoteA, localV, miniB, top, quality, lineInfo, weak, miniBar,
     h('div', { class: 'call-actions panel' }, spkB, call.video ? camB : null, muteB, call.video ? flipB : null, lowB, endB));
   call.onVideoPaused = (p) => el.classList.toggle('weak', p);
   document.body.append(el);
@@ -1371,6 +1372,8 @@ function callScreen(c, call, outgoing) {
     }
   };
   call.onQuality = (q) => { quality.className = 'q ' + q; };
+  // The line, in small letters next to the dot: direct or through the relay, delay, speed, loss.
+  call.onStats = (x) => { lineInfo.textContent = `${t(x.relayed ? 'line_relay' : 'line_direct')}${x.relayed && x.proto ? ' ' + x.proto.toUpperCase() : ''} · ${x.rtt} ms${x.kbps ? ' · ' + (x.kbps >= 1000 ? (x.kbps / 1000).toFixed(1) + ' Mb/s' : x.kbps + ' kb/s') : ''}${x.loss ? ' · ' + x.loss + '%' : ''}`; };
   call.onState = (s) => {
     if (s === 'connecting') { stopRing(); status.textContent = t('connecting'); }
     if (s === 'active') {

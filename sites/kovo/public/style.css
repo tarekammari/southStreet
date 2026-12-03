@@ -336,3 +336,6 @@ img.blur { filter: blur(10px); } img.gone { opacity: .3; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 a.install { text-decoration: none; color: inherit; }
 body:has(.call.mini) .shell { padding-top: calc(42px + env(safe-area-inset-top)); } body:has(.call.mini) .side-head { padding-top: 12px; }
+
+.call .line-info { position: absolute; left: 90px; top: max(30px, calc(env(safe-area-inset-top) + 14px)); font-size: 11px; color: rgba(255,255,255,.7); text-shadow: 0 1px 2px #000; pointer-events: none; z-index: 3; }
+.call.mini .line-info { display: none; }

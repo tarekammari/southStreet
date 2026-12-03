@@ -77,13 +77,18 @@ function preferVideoCodecs(pc) {
   }
 }
 
-function waitIce(pc, ms = 2500) {
+// Wait for the connection routes to gather, but not for the slow ones: as soon as the relay route
+// (which always works) is known, send — at most 1.5 s. Waiting for "complete" took up to 2.5 s per side.
+function waitIce(pc, ms = 1500) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
-    const done = () => { pc.removeEventListener('icegatheringstatechange', check); clearTimeout(to); resolve(); };
+    let soon = 0;
+    const done = () => { pc.removeEventListener('icegatheringstatechange', check); pc.removeEventListener('icecandidate', cand); clearTimeout(to); clearTimeout(soon); resolve(); };
     const check = () => { if (pc.iceGatheringState === 'complete') done(); };
+    const cand = (e) => { if (e.candidate?.type === 'relay' && !soon) soon = setTimeout(done, 250); };
     const to = setTimeout(done, ms);
     pc.addEventListener('icegatheringstatechange', check);
+    pc.addEventListener('icecandidate', cand);
   });
 }
 
@@ -234,13 +239,14 @@ export class Call {
       if (!p.encodings?.length) p.encodings = [{}];
       if (s.track.kind === 'video') {
         // A very bad line: pause our video so the voice stays clear (like a normal phone call); back when the line recovers.
-        const pause = level <= 0.1 ? true : level >= 0.2 ? false : !!this.videoPaused;
+        const pause = !!this.pauseVideo;
         if (pause !== !!this.videoPaused) { this.videoPaused = pause; this.onVideoPaused?.(pause); }
         p.encodings[0].active = !pause;
         p.encodings[0].maxBitrate = Math.round(150_000 + 5_850_000 * level);
         // 1080p from ~2.5 Mb/s, 720p from ~1.3 Mb/s, then 540p and 360p: always the sharpest picture the line can carry.
         p.encodings[0].scaleResolutionDownBy = level >= 0.4 ? 1 : level >= 0.2 ? 1.5 : level >= 0.1 ? 2 : 3;
-        p.encodings[0].maxFramerate = level < 0.25 ? 12 : level < 0.5 ? 20 : 30;
+        // Keep the motion smooth: the encoder lowers the picture size first, frames only on a very slow line.
+        p.encodings[0].maxFramerate = level < 0.12 ? 15 : 30;
         p.encodings[0].priority = 'high';
         // When the phone is busy: lower the picture size a little rather than drop frames (dropped frames look like lag).
         p.degradationPreference = 'balanced';
@@ -253,26 +259,46 @@ export class Call {
   }
 
   adapt() {
-    let level = this.low ? 0.3 : 1, lastLost = 0, lastSent = 0;
+    // The browser measures the line itself (availableOutgoingBitrate) and its congestion control already
+    // follows it; here we only pick a picture size that fits that speed, and pause the video only when the
+    // line has been really unusable for 6 s (never in the first seconds, while the browser is still measuring).
+    let level = this.low ? 0.3 : 1, lastLost = 0, lastSent = 0, bad = 0, good = 0;
+    const t0 = Date.now();
     this.tune(level);
     this.statsTimer = setInterval(async () => {
       if (!this.pc) return;
       const stats = await this.pc.getStats();
-      let lost = 0, sent = 0, rtt = 0, abr = 0;
+      let lost = 0, sent = 0, rtt = 0, abr = 0, pair = null;
+      // The route in use: the transport's selected pair (older browsers: the nominated, working pair).
+      stats.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId); });
+      if (!pair) stats.forEach((r) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+      if (pair) { abr = pair.availableOutgoingBitrate || 0; rtt = pair.currentRoundTripTime || 0; }
       stats.forEach((r) => {
-        if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') abr = r.availableOutgoingBitrate || 0;
         if (r.type === 'remote-inbound-rtp') { lost += r.packetsLost || 0; rtt = Math.max(rtt, r.roundTripTime || 0); }
         if (r.type === 'outbound-rtp') sent += r.packetsSent || 0;
       });
       const dl = lost - lastLost, ds = sent - lastSent;
       lastLost = lost; lastSent = sent;
-      const loss = ds > 0 ? dl / ds : 0;
+      const loss = ds > 0 ? Math.max(0, dl / ds) : 0;
       const cap = this.low ? 0.3 : 1;
-      let next = loss > 0.08 || rtt > 0.6 ? Math.max(0.1, level * 0.6) : loss < 0.02 && rtt < 0.3 ? Math.min(cap, level + 0.08) : level;
-      // The browser's own estimate of the line's speed: never ask for more than ~85% of it (voice comes first).
-      if (abr) next = Math.min(next, Math.max(0.1, (abr * 0.85 - 190_000) / 5_850_000));
-      if (Math.abs(next - level) > 0.05) { level = next; this.tune(level); }
-      this.onQuality?.(loss > 0.08 || rtt > 0.6 ? 'poor' : loss > 0.03 || rtt > 0.35 ? 'fair' : 'good');
+      const warm = Date.now() - t0 > 8000;
+      let next = level;
+      if (!this.pauseVideo) {
+        // Picture size from the measured speed (≈90%, the voice keeps its share); a big loss steps down at once.
+        if (abr) next = Math.min(cap, Math.max(0.12, (abr * 0.9 - 100_000) / 5_850_000));
+        if (loss > 0.1) next = Math.min(next, Math.max(0.12, level * 0.7));
+      }
+      // Pause only after 3 bad checks in a row (6 s); back after 2 good ones (4 s).
+      bad = warm && ((abr && abr < 150_000 && !this.pauseVideo) || loss > 0.2 || rtt > 2) ? bad + 1 : 0;
+      good = loss < 0.05 && rtt < 1 ? good + 1 : 0;
+      let changed = Math.abs(next - level) > 0.04;
+      if (!this.pauseVideo && bad >= 3) { this.pauseVideo = true; changed = true; }
+      else if (this.pauseVideo && good >= 2) { this.pauseVideo = false; next = Math.max(next, 0.2); changed = true; }
+      if (changed) { level = next; this.tune(level); }
+      this.onQuality?.(loss > 0.1 || rtt > 0.8 ? 'poor' : loss > 0.04 || rtt > 0.45 ? 'fair' : 'good');
+      const lc = pair && stats.get(pair.localCandidateId), rc = pair && stats.get(pair.remoteCandidateId);
+      const relayed = lc?.candidateType === 'relay' || rc?.candidateType === 'relay';
+      this.onStats?.({ relayed, proto: lc?.relayProtocol || lc?.protocol || '', rtt: Math.round(rtt * 1000), kbps: Math.round(abr / 1000), loss: Math.round(loss * 100) });
     }, 2000);
   }
 }
