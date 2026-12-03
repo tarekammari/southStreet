@@ -193,8 +193,16 @@ function takeInvite() {
 }
 
 // ---------------------------------------------------------------- version
-// In the Android app, the app's own version; in a browser, the website's.
-const appVersion = () => { try { if (window.KovoAndroid?.version) return window.KovoAndroid.version(); } catch { /* ignore */ } return $('meta[name=kovo-version]')?.content || ''; };
+// KOVO's version: it changes with every update of KOVO (shown under the logo).
+const appVersion = () => $('meta[name=kovo-version]')?.content || '';
+// The installed Android app's own version (only changes when a new app is installed).
+const apkVersion = () => { try { return window.KovoAndroid?.version?.() || ''; } catch { return ''; } };
+// After an update: say so once ("KOVO updated to v1.0.5").
+function announceUpdate() {
+  let seen = '';
+  try { seen = localStorage.getItem('kovo-seen-version') || ''; localStorage.setItem('kovo-seen-version', appVersion()); } catch { return; }
+  if (seen && seen !== appVersion()) setTimeout(() => toast(t('updated_to').replace('{v}', appVersion())), 1200);
+}
 const verNum = (v) => String(v || '').split('.').map((x) => parseInt(x, 10) || 0);
 function olderThan(a, b) {
   const x = verNum(a), y = verNum(b);
@@ -205,7 +213,7 @@ function olderThan(a, b) {
 // The Android app checks, each time it opens, whether a newer app is on offer.
 function checkAppUpdate(me) {
   const A = window.KovoAndroid;
-  if (!A || !me.android_version || !olderThan(appVersion(), me.android_version) || $('.update-bar')) return;
+  if (!A || !me.android_version || !olderThan(apkVersion(), me.android_version) || $('.update-bar')) return;
   const bar = h('div', { class: 'update-bar', role: 'status' }, icon('download'),
     h('span', {}, t('app_update').replace('{v}', me.android_version)),
     h('a', { class: 'btn primary sm', href: '/download/kovo.apk' }, t('update_app')),
@@ -221,6 +229,7 @@ async function boot() {
   try { me = await api('/api/me'); } catch { return renderOffline(); }
   onVersion(me.build);
   checkAppUpdate(me);
+  announceUpdate();
   keepInvite();
   if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
@@ -1094,7 +1103,7 @@ async function openSettings() {
       if (!confirm(t('delete_confirm'))) return;
       await api('/api/me', { method: 'DELETE' }); await S.wipe(); location.href = '/';
     } }, icon('trash'), t('delete_account')),
-    h('p', { class: 'legal' }, h('a', { href: '/terms', target: '_blank' }, t('terms_read')), ' · KOVO ' + appVersion()));
+    h('p', { class: 'legal' }, h('a', { href: '/terms', target: '_blank' }, t('terms_read')), ' · KOVO ' + appVersion() + (apkVersion() ? ' · ' + t('android_app') + ' ' + apkVersion() : '')));
   void w;
   const { devices } = await api('/api/devices');
   devs.replaceChildren(...devices.map((d) => h('div', { class: 'dev' }, h('b', {}, d.label), d.id === st.device.id ? h('small', { class: 'accent' }, t('this_device')) : h('small', {}, fmtDay(d.last_seen)),
