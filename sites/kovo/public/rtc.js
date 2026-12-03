@@ -26,12 +26,23 @@ function tuneOpus(sdp, low) {
   return fmtp.test(sdp) ? sdp.replace(fmtp, `a=fmtp:${pt} ${params}`) : sdp.replace(`a=rtpmap:${pt} opus/48000/2`, `a=rtpmap:${pt} opus/48000/2\r\na=fmtp:${pt} ${params}`);
 }
 
-// Is AV1 encoded in hardware here? (Software AV1 would heat a phone and drop frames.)
-let av1Fast = false;
+// Which video codecs does this phone's chip encode in hardware? A codec done in software (VP9 on most
+// Android phones) cannot keep up with HD at 30 frames a second: frames drop and the call lags.
+// Order: the first hardware one of AV1, VP9, H.264; otherwise H.264 (hardware on nearly every phone).
+const hwCodec = {};
 try {
-  navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/AV1', width: 1920, height: 1080, bitrate: 3_000_000, framerate: 30 } })
-    .then((r) => { av1Fast = !!(r?.supported && r.powerEfficient); }).catch(() => {});
+  for (const c of ['AV1', 'VP9', 'H264']) {
+    navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/' + c, width: 1280, height: 720, bitrate: 2_000_000, framerate: 30 } })
+      .then((r) => { hwCodec[c] = !!(r?.supported && r.powerEfficient); }).catch(() => {});
+  }
 } catch { /* not available */ }
+const isAndroid = /Android/i.test(navigator.userAgent);
+function videoOrder() {
+  const hw = ['AV1', 'VP9', 'H264'].filter((c) => hwCodec[c]);
+  // On a phone with no answer, H.264 first; on a computer VP9 is fine (strong processor).
+  const rest = isAndroid ? ['H264', 'VP9', 'VP8', 'AV1'] : ['VP9', 'H264', 'VP8', 'AV1'];
+  return [...new Set([...hw, ...rest])].map((c) => 'video/' + c.toLowerCase());
+}
 
 // Start video at ~1.5 Mb/s (browsers otherwise begin at ~300 kb/s and look blurry for the first seconds); up to 6 Mb/s.
 function tuneVideo(sdp) {
@@ -58,7 +69,7 @@ function preferVideoCodecs(pc) {
     }
   }
   const caps = RTCRtpSender.getCapabilities('video')?.codecs || [];
-  const order = av1Fast ? ['video/av1', 'video/vp9', 'video/h264', 'video/vp8'] : ['video/vp9', 'video/h264', 'video/vp8', 'video/av1'];
+  const order = videoOrder();
   const rank = (c) => { const i = order.indexOf(c.mimeType.toLowerCase()); return i < 0 ? 9 : i; };
   const sorted = [...caps].sort((a, b) => rank(a) - rank(b));
   for (const t of pc.getTransceivers()) {
@@ -231,7 +242,8 @@ export class Call {
         p.encodings[0].scaleResolutionDownBy = level >= 0.4 ? 1 : level >= 0.2 ? 1.5 : level >= 0.1 ? 2 : 3;
         p.encodings[0].maxFramerate = level < 0.25 ? 12 : level < 0.5 ? 20 : 30;
         p.encodings[0].priority = 'high';
-        p.degradationPreference = level < 0.7 ? 'maintain-resolution' : 'balanced';
+        // When the phone is busy: lower the picture size a little rather than drop frames (dropped frames look like lag).
+        p.degradationPreference = 'balanced';
       } else {
         p.encodings[0].maxBitrate = level < 0.35 ? 16_000 : 32_000;
         p.encodings[0].priority = 'high'; p.encodings[0].networkPriority = 'high';
