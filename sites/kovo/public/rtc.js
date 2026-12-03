@@ -5,8 +5,12 @@
 // Speed and size:
 //  - Opus for voice: in-band FEC (rebuilds lost packets on weak 3G/4G), 32 kb/s, 16 kb/s in data saver;
 //  - video prefers VP9 (≈30–40 % smaller than VP8/H.264 at the same quality), then H.264 (hardware on phones);
-//  - every 2 s the sender reads packet loss and round-trip time and lowers or raises its bitrate,
-//    resolution and frame rate, so a call keeps going on a bad line instead of freezing.
+//  - every 2 s the sender reads packet loss and round-trip time and lowers or raises its bitrate;
+//  - on a weak line the picture keeps its size and sharpness and gives up frames per second first
+//    ("maintain-resolution"): a slightly slower but clear face instead of a fast blurry one; only on a
+//    very bad line is the size reduced too;
+//  - AV1 is used when this phone/PC encodes it in hardware (best picture for the bitrate), otherwise VP9;
+//  - the call starts at a good bitrate instead of ramping up from a blurry first few seconds.
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 const VIDEO = (facing = 'user', low = false) => ({
@@ -21,10 +25,31 @@ function tuneOpus(sdp, low) {
   return fmtp.test(sdp) ? sdp.replace(fmtp, `a=fmtp:${pt} ${params}`) : sdp.replace(`a=rtpmap:${pt} opus/48000/2`, `a=rtpmap:${pt} opus/48000/2\r\na=fmtp:${pt} ${params}`);
 }
 
+// Is AV1 encoded in hardware here? (Software AV1 would heat a phone and drop frames.)
+let av1Fast = false;
+try {
+  navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/AV1', width: 1280, height: 720, bitrate: 1_200_000, framerate: 30 } })
+    .then((r) => { av1Fast = !!(r?.supported && r.powerEfficient); }).catch(() => {});
+} catch { /* not available */ }
+
+// Start video at ~1 Mb/s (browsers otherwise begin at ~300 kb/s and look blurry for the first seconds).
+function tuneVideo(sdp) {
+  const pts = [...sdp.matchAll(/a=rtpmap:(\d+) (VP9|VP8|H264|AV1)\/90000/gi)].map((m) => m[1]);
+  for (const pt of pts) {
+    const add = 'x-google-start-bitrate=1000;x-google-min-bitrate=120;x-google-max-bitrate=2500';
+    const fmtp = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+    sdp = fmtp.test(sdp) ? sdp.replace(fmtp, (l, p) => (p.includes('x-google-start-bitrate') ? l : `a=fmtp:${pt} ${p};${add}`))
+      : sdp.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${add}`);
+  }
+  return sdp;
+}
+const tuneSdp = (sdp, low) => tuneVideo(tuneOpus(sdp, low));
+
 function preferVideoCodecs(pc) {
   if (!globalThis.RTCRtpSender?.getCapabilities) return;
   const caps = RTCRtpSender.getCapabilities('video')?.codecs || [];
-  const rank = (c) => { const m = c.mimeType.toLowerCase(); return m === 'video/vp9' ? 0 : m === 'video/h264' ? 1 : m === 'video/vp8' ? 2 : m === 'video/av1' ? 3 : 4; };
+  const order = av1Fast ? ['video/av1', 'video/vp9', 'video/h264', 'video/vp8'] : ['video/vp9', 'video/h264', 'video/vp8', 'video/av1'];
+  const rank = (c) => { const i = order.indexOf(c.mimeType.toLowerCase()); return i < 0 ? 9 : i; };
   const sorted = [...caps].sort((a, b) => rank(a) - rank(b));
   for (const t of pc.getTransceivers()) {
     if (t.receiver.track?.kind === 'video' && t.setCodecPreferences) { try { t.setCodecPreferences(sorted); } catch { /* browser refuses: keep its order */ } }
@@ -61,7 +86,7 @@ export class Call {
     const pc = this.pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
     for (const tr of this.local.getTracks()) {
       const s = pc.addTrack(tr, this.local);
-      if (tr.kind === 'video') tr.contentHint = 'motion';
+      if (tr.kind === 'video') tr.contentHint = 'detail';
       if (tr.kind === 'audio') tr.contentHint = 'speech';
       void s;
     }
@@ -89,7 +114,7 @@ export class Call {
     await pc.setLocalDescription(await pc.createOffer());
     await waitIce(pc);
     if (this.ended) return;
-    this.signal({ t: 'offer', id: this.id, video: this.video, sdp: tuneOpus(pc.localDescription.sdp, this.low) });
+    this.signal({ t: 'offer', id: this.id, video: this.video, sdp: tuneSdp(pc.localDescription.sdp, this.low) });
     this.ringTimer = setTimeout(() => this.finish('no_answer', true), 45_000);
   }
 
@@ -105,7 +130,7 @@ export class Call {
     await pc.setLocalDescription(await pc.createAnswer());
     await waitIce(pc);
     if (this.ended) return;
-    this.signal({ t: 'answer', id: this.id, sdp: tuneOpus(pc.localDescription.sdp, this.low) }, fromDevice);
+    this.signal({ t: 'answer', id: this.id, sdp: tuneSdp(pc.localDescription.sdp, this.low) }, fromDevice);
   }
 
   async onAnswer(sdp, fromDevice) {
@@ -166,10 +191,12 @@ export class Call {
       const p = s.getParameters();
       if (!p.encodings?.length) p.encodings = [{}];
       if (s.track.kind === 'video') {
-        p.encodings[0].maxBitrate = Math.round(150_000 + 1_350_000 * level);
-        p.encodings[0].scaleResolutionDownBy = level < 0.35 ? 2 : level < 0.7 ? 1.5 : 1;
-        p.encodings[0].maxFramerate = level < 0.35 ? 15 : 30;
-        p.degradationPreference = 'balanced';
+        p.encodings[0].maxBitrate = Math.round(150_000 + 2_350_000 * level);
+        // Weak line: keep the picture sharp, give up smoothness first; only a very bad line shrinks it.
+        p.encodings[0].scaleResolutionDownBy = level < 0.2 ? 2 : level < 0.35 ? 1.5 : 1;
+        p.encodings[0].maxFramerate = level < 0.25 ? 12 : level < 0.5 ? 20 : 30;
+        p.encodings[0].priority = 'high';
+        p.degradationPreference = level < 0.7 ? 'maintain-resolution' : 'balanced';
       } else {
         p.encodings[0].maxBitrate = level < 0.35 ? 16_000 : 32_000;
         p.encodings[0].priority = 'high'; p.encodings[0].networkPriority = 'high';

@@ -5,6 +5,8 @@ import { config } from './config.js';
 import { get, run, all, tx, audit } from './db.js';
 import { rid, now, fail, str, int, oneOf, rateLimit, readBody, deviceLabel } from './util.js';
 import { normalize, problem, usernameFree } from './usernames.js';
+import { parseNumber } from './numbers.js';
+import { pushToUser, nameOf } from './push.js';
 
 // The relay: device public keys, contacts, and sealed envelopes. The server routes envelopes by
 // device id and never holds a key that opens them.
@@ -138,6 +140,7 @@ export function keysOf(ctx, userId) {
 // E-mail addresses are only shown between people who accepted each other.
 
 const pub = (u) => ({ id: u.id, name: u.name, picture: u.picture, about: u.about, username: u.username || '', online: isOnline(u.id) });
+const numberOf = (u, mutual) => (mutual ? u.kovo_number || '' : '');
 
 // Their open devices reload the contact list (a request arrived, or one was accepted).
 function nudge(userId) {
@@ -154,7 +157,7 @@ export function listContacts(ctx) {
     WHERE c.owner_id = ? AND u.disabled = 0 ORDER BY u.name`, me).map((u) => {
     const mutual = !!u.back && !u.back_blocked;
     // "pending" also when they blocked me: the two are not told apart, on purpose.
-    return { ...pub(u), online: mutual ? isOnline(u.id) : false, blocked: !!u.blocked, pending: !mutual, email: mutual ? u.email : '' };
+    return { ...pub(u), online: mutual ? isOnline(u.id) : false, blocked: !!u.blocked, pending: !mutual, email: mutual ? u.email : '', number: numberOf(u, mutual) };
   });
   // People who asked to talk to me and whom I have neither accepted nor blocked.
   const requests = all(`SELECT u.*, c.created_at AS asked FROM contacts c JOIN users u ON u.id = c.owner_id
@@ -164,10 +167,26 @@ export function listContacts(ctx) {
   return { contacts: mine, requests };
 }
 
+function relation(me, id) {
+  const out = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', me, id);
+  const inn = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', id, me);
+  if (out && inn && !inn.blocked) return 'contact';
+  if (out) return 'sent';
+  if (inn && !inn.blocked) return 'received';
+  return '';
+}
+
+// A KOVO number finds exactly one person.
 // Everyone on KOVO, 30 at a time, filtered by username or name (empty filter = everyone).
 // Hidden: disabled accounts, accounts that have not finished signing up, and people who blocked me.
 export function searchUsers(ctx) {
   rateLimit('search:' + ctx.user.id, 120, 60_000);
+  const num = parseNumber(ctx.url.searchParams.get('q'));
+  if (num) {
+    const u = get(`SELECT u.* FROM users u WHERE u.kovo_number = ? AND u.disabled = 0 AND u.terms_version > 0 AND u.id != ?
+      AND NOT EXISTS (SELECT 1 FROM contacts b WHERE b.owner_id = u.id AND b.peer_id = ? AND b.blocked = 1)`, num, ctx.user.id, ctx.user.id);
+    return { users: u ? [{ id: u.id, name: u.name, picture: u.picture, username: u.username, number: num, status: relation(ctx.user.id, u.id) }] : [], more: false };
+  }
   const q = normalize(ctx.url.searchParams.get('q')).slice(0, 40);
   const offset = int(ctx.url.searchParams.get('offset'), 0, 100_000), PAGE = 30;
   const esc = (v) => v.replace(/[_%!]/g, (c) => '!' + c);
@@ -177,16 +196,8 @@ export function searchUsers(ctx) {
     ORDER BY u.username = ? DESC, u.username LIKE ? ESCAPE '!' DESC, lower(u.name) LIKE ? ESCAPE '!' DESC, lower(u.name), u.username
     LIMIT ? OFFSET ?`,
   ctx.user.id, ctx.user.id, q, '%' + esc(q) + '%', '%' + esc(q) + '%', q, esc(q) + '%', esc(q) + '%', PAGE + 1, offset);
-  const rel = (id) => {
-    const out = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', ctx.user.id, id);
-    const inn = get('SELECT blocked FROM contacts WHERE owner_id = ? AND peer_id = ?', id, ctx.user.id);
-    if (out && inn && !inn.blocked) return 'contact';
-    if (out) return 'sent';
-    if (inn && !inn.blocked) return 'received';
-    return '';
-  };
   return {
-    users: rows.slice(0, PAGE).map((u) => ({ id: u.id, name: u.name, picture: u.picture, username: u.username, status: rel(u.id) })),
+    users: rows.slice(0, PAGE).map((u) => ({ id: u.id, name: u.name, picture: u.picture, username: u.username, status: relation(ctx.user.id, u.id) })),
     more: rows.length > PAGE,
   };
 }
@@ -194,7 +205,9 @@ export function searchUsers(ctx) {
 export function addContact(ctx, b) {
   rateLimit('add:' + ctx.user.id, 40, 3600_000);
   let peer;
-  if (b.id) peer = get('SELECT * FROM users WHERE id = ? AND disabled = 0', str(b.id, 40));
+  const num = parseNumber(b.number || b.id);
+  if (num) peer = get('SELECT * FROM users WHERE kovo_number = ? AND disabled = 0', num);
+  else if (b.id) peer = get('SELECT * FROM users WHERE id = ? AND disabled = 0', str(b.id, 40));
   else if (b.username) peer = get('SELECT * FROM users WHERE username = ? AND disabled = 0', normalize(b.username).slice(0, 20));
   else peer = get('SELECT * FROM users WHERE email = ? AND disabled = 0', str(b.email, 120).toLowerCase());
   if (!peer || !peer.terms_version) fail(404, 'no_such_user');
@@ -267,7 +280,17 @@ export function send(ctx, b) {
     }
   });
   let live = 0;
-  for (const o of out) if (push(o.device, 'env', envOut(o.row))) live++;
+  const liveDevs = [];
+  for (const o of out) if (push(o.device, 'env', envOut(o.row))) { live++; liveDevs.push(o.device); }
+  // Wake the KOVO Android app: a call rings every phone of theirs (an open app shows its own screen
+  // instead); a message alerts only phones that are not connected right now. No message text is sent.
+  if (out.some((o) => targets.get(o.device) === to)) {
+    const who = nameOf(ctx.user.id), from = { from: ctx.user.id, name: who.name || who.username };
+    const ring = b.ring && typeof b.ring === 'object' ? b.ring : null;
+    if (kind === 'sig' && ring?.t === 'call') pushToUser(to, { type: 'call', ...from, call: str(ring.id, 40), video: ring.video ? '1' : '0' }, { ttl: 45 });
+    else if (kind === 'sig' && ring?.t === 'end') pushToUser(to, { type: 'call_end', ...from, call: str(ring.id, 40) }, { ttl: 60 });
+    else if (kind === 'msg') pushToUser(to, { type: 'msg', ...from }, { ttl: 86400, skipDevices: liveDevs });
+  }
   // The current device list comes back so the sender notices added or removed devices.
   return { ok: true, delivered: out.length, live, devices: [...targets].filter(([, u]) => u === to).map(([id]) => id) };
 }

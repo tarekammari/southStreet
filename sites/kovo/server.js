@@ -13,10 +13,13 @@ import * as relay from './lib/relay.js';
 import { adminRoutes } from './lib/admin.js';
 import { mailReady, sendMail, loginMail } from './lib/mail.js';
 import { backfillUsernames } from './lib/usernames.js';
+import { backfillNumbers, assignNumber } from './lib/numbers.js';
+import * as pushes from './lib/push.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 openDb(path.join(config.dataDir, 'kovo.db'));
 backfillUsernames();
+backfillNumbers();
 const geoFile = config.geoFile || ['geo/country.csv.gz', 'geo/country.csv'].map((f) => path.join(config.dataDir, f)).find((f) => fs.existsSync(f));
 console.log(loadGeo(geoFile) ? `geo: ${geoFile}` : 'geo: no IP→country file — the admin dashboard stays closed');
 
@@ -57,6 +60,7 @@ function loadFiles() {
   if (mf) files.set('/manifest.webmanifest', mf);
 }
 let currentBuild = '';
+const APK = path.join(config.dataDir, 'downloads', 'KOVO.apk');
 loadFiles();
 if (!config.production) {
   let t;
@@ -142,7 +146,7 @@ function checkCsrf(ctx) {
   if (o && o !== config.origin && (config.production || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(o))) throw new HttpError(403, 'csrf_origin');
 }
 
-const meOut = (u) => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, about: u.about, username: u.username || '', invite: relay.inviteKey(u.id), is_super: !!u.is_super, terms_version: u.terms_version });
+const meOut = (u) => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, about: u.about, username: u.username || '', number: u.kovo_number || '', invite: relay.inviteKey(u.id), is_super: !!u.is_super, terms_version: u.terms_version });
 
 async function api(ctx, p) {
   const m = ctx.req.method;
@@ -152,7 +156,8 @@ async function api(ctx, p) {
   const signedIn = () => { if (!ctx.user) fail(401, 'auth'); };
 
   if (p === '/api/me' && m === 'GET') {
-    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin, build: currentBuild };
+    if (ctx.user && !ctx.user.kovo_number) ctx.user.kovo_number = assignNumber(ctx.user, countryOf(ctx.ip));
+    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin, build: currentBuild, android_apk: fs.existsSync(APK) };
   }
   // Sign in with e-mail: a one-time link (15 min) is sent to the address. Same answer whether or not an account exists.
   if (p === '/api/login/email' && m === 'POST') {
@@ -204,6 +209,8 @@ async function api(ctx, p) {
   if (p === '/api/contacts/decline' && m === 'POST') return relay.declineRequest(ctx, await body());
   if (p === '/api/users/search' && m === 'GET') return relay.searchUsers(ctx);
   if (p === '/api/me/username' && m === 'POST') return relay.setUsername(ctx, await body());
+  if (p === '/api/push' && m === 'POST') return pushes.registerToken(ctx, await body());
+  if (p === '/api/push' && m === 'DELETE') return pushes.forgetToken(ctx, await body());
   if (p === '/api/stream' && m === 'GET') return relay.openStream(ctx);
   if (p === '/api/send' && m === 'POST') return relay.send(ctx, await body());
   if (p === '/api/ack' && m === 'POST') return relay.ack(ctx, await body());
@@ -238,6 +245,20 @@ async function handle(req, res) {
     if (p === '/auth/google/callback') return await auth.googleCallback(ctx);
     if (p === '/auth/dev') return auth.devLogin(ctx);
     if (p === '/auth/link') return auth.linkLogin(ctx);
+    // Android App Links: e-mail sign-in links open in the KOVO app when it is installed.
+    if (p === '/.well-known/assetlinks.json') {
+      return ctx.json(200, config.androidCertSha256.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
+        target: { namespace: 'android_app', package_name: config.androidPackage, sha256_cert_fingerprints: config.androidCertSha256 } }] : []);
+    }
+    // The Android app (built on the server, see android/scripts/build-release.sh).
+    if (p === '/download/kovo.apk') {
+      if (!fs.existsSync(APK)) return ctx.send(404, 'Not found', { 'content-type': 'text/plain' });
+      const st = fs.statSync(APK);
+      ctx.res.writeHead(200, { ...BASE_HEADERS, 'content-type': 'application/vnd.android.package-archive', 'content-length': st.size,
+        'content-disposition': 'attachment; filename="KOVO.apk"', 'cache-control': 'no-cache' });
+      fs.createReadStream(APK).pipe(ctx.res);
+      return;
+    }
     if (p === '/' || p === '/index.html') return serveFile(ctx, '/index');
     if (p === '/privacy') return ctx.redirect('/terms', 301);   // the terms page holds the privacy policy
     if (p === '/admin' || p === '/terms') return serveFile(ctx, p) || ctx.send(404, 'Not found');

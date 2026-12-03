@@ -42,4 +42,9 @@ export const config = {
   // Sealed envelopes nobody collected are dropped after this many days; encrypted files too.
   inboxDays: Number(env.INBOX_DAYS || 30),
   maxBlobMb: Number(env.MAX_BLOB_MB || 25),
+  // Firebase service account (JSON) for ringing / alerting the Android app. Default: <data>/secrets/firebase-service-account.json
+  firebaseServiceAccount: env.FIREBASE_SERVICE_ACCOUNT || '',
+  // The Android app: package name, and the SHA-256 of its signing certificate (lets e-mail sign-in links open the app).
+  androidPackage: env.ANDROID_PACKAGE || 'tech.zayd1.kovo',
+  androidCertSha256: list(env.ANDROID_CERT_SHA256),
 };

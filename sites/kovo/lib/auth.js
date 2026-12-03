@@ -91,7 +91,8 @@ export function googleStart(ctx) {
   if (!config.googleClientId) fail(503, 'google_not_configured');
   rateLimit('oauth:' + ctx.ip, 30, 600_000);
   const state = rid(16), verifier = rid(32);
-  const payload = Buffer.from(JSON.stringify({ s: state, v: verifier, n: safeNext(ctx.url.searchParams.get('next')), t: now() })).toString('base64url');
+  const app = ctx.url.searchParams.get('app') === '1' ? 1 : 0;   // started from the KOVO Android app
+  const payload = Buffer.from(JSON.stringify({ s: state, v: verifier, n: safeNext(ctx.url.searchParams.get('next')), t: now(), a: app })).toString('base64url');
   ctx.setCookie(cookie(OAUTH_COOKIE, `${payload}.${sign(payload)}`, { maxAge: 600, secure: config.secure }));
   const q = new URLSearchParams({
     client_id: config.googleClientId, redirect_uri: redirectUri(), response_type: 'code', scope: 'openid email profile',
@@ -147,6 +148,12 @@ export async function googleCallback(ctx) {
   const c = await verifyGoogleIdToken((await r.json()).id_token);
   const user = upsertUser({ sub: c.sub, email: c.email, name: c.name || c.email.split('@')[0], picture: c.picture || '' });
   if (user.disabled) return ctx.redirect('/?e=disabled');
+  // Started in the Android app: Google's page ran in the phone's browser, so hand a one-time link
+  // (15 min, single use) back to the app, addressed to its package so no other app can take it.
+  if (st.a) {
+    const t = new URL(createLoginLink(user.email)).searchParams.get('t');
+    return ctx.redirect(`intent://auth?t=${t}#Intent;scheme=kovo;package=${config.androidPackage};end`);
+  }
   createSession(ctx, user.id, 'google');
   ctx.redirect(st.n);
 }

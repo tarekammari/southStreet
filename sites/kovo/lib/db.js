@@ -144,6 +144,13 @@ export function openDb(file) {
   // Added after the first release: the username people search for.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'username')) db.exec('ALTER TABLE users ADD COLUMN username TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username)');
+  // KOVO numbers (KOVO-213-0123456789). kovo_numbers keeps every number ever issued, so none is reused.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'kovo_number')) db.exec('ALTER TABLE users ADD COLUMN kovo_number TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_kovo_number ON users(kovo_number);
+    CREATE TABLE IF NOT EXISTS kovo_numbers (number TEXT PRIMARY KEY, user_id TEXT, issued_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT 'android', created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens(user_id);`);
   return db;
 }
 

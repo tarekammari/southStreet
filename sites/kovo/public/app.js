@@ -139,6 +139,23 @@ function themePicker() {
 
 // ---------------------------------------------------------------- invite links (?add=<id>&k=<key>)
 // Opened before signing in (or before accepting the terms), the invite waits here for up to a day.
+// The Android app opens KOVO with ?answer=<call id> when "Answer" is tapped on its ringing screen.
+const launch = new URLSearchParams(location.search);
+st.autoAnswer = launch.get('answer') ? { id: launch.get('answer').slice(0, 40), until: Date.now() + 60_000 } : null;
+if (launch.get('answer') || launch.get('chat')) {
+  st.openChatOnStart = launch.get('chat')?.slice(0, 40) || null;
+  history.replaceState(null, '', '/');
+}
+
+// KOVO Android app: hand its push token to the server so the phone rings while KOVO is closed.
+function androidPush() {
+  const A = window.KovoAndroid;
+  if (!A || !st.device) return;
+  const send = (tok) => { if (tok) api('/api/push', { method: 'POST', body: { token: tok, device: st.device.id } }).catch(() => {}); };
+  window.kovoPushToken = send;
+  try { send(A.pushToken()); } catch { /* old app */ }
+}
+
 function keepInvite() {
   const qs = new URLSearchParams(location.search), id = qs.get('add');
   if (!id) return;
@@ -163,6 +180,7 @@ async function boot() {
   keepInvite();
   if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
+  st.androidApk = !!me.android_apk;
   if (me.user.terms_version < me.terms_version) { renderTerms(me.terms_version); return splashConnected(); }
   await ensureDevice();
   for (const c of await S.allChats()) st.chats.set(c.id, c);
@@ -170,6 +188,8 @@ async function boot() {
   renderMain();
   connect();
   setTimeout(splashHide, 5000);   // no live connection yet: open the app anyway; the header logo stays dotted
+  androidPush();
+  if (st.openChatOnStart && st.contacts.has(st.openChatOnStart)) openChat(st.openChatOnStart);
   const pend = takeInvite();
   if (pend && pend.id !== st.me.id) addContact({ id: pend.id, invite: pend.k || undefined });
 }
@@ -276,7 +296,7 @@ async function devicesOf(userId, fresh = false) {
 }
 
 /** Seal one payload for every device that should get it and hand the envelopes to the relay. */
-async function sendTo(peerId, kind, payload, { only, exclude, self = kind === 'msg' || kind === 'rcpt' } = {}) {
+async function sendTo(peerId, kind, payload, { only, exclude, ring, self = kind === 'msg' || kind === 'rcpt' } = {}) {
   const peerDevs = await devicesOf(peerId);
   const myDevs = self && peerId !== st.me.id ? (await devicesOf(st.me.id)).filter((d) => d.id !== st.device.id) : [];
   let targets = [...peerDevs, ...myDevs].filter((d) => d.id !== st.device.id);
@@ -287,7 +307,7 @@ async function sendTo(peerId, kind, payload, { only, exclude, self = kind === 'm
   const envelopes = await Promise.all(targets.map(async (d) => ({
     device: d.id, sealed: await K.seal(body, { toEcdhPub: d.ecdh_pub, signKey: st.device.sign.privateKey, from: st.device.id, to: d.id }),
   })));
-  const r = await api('/api/send', { method: 'POST', body: { to: peerId, kind, envelopes } });
+  const r = await api('/api/send', { method: 'POST', body: { to: peerId, kind, envelopes, ring } });
   // The relay tells us the receiver's current devices: if one appeared, seal for it too.
   if (!only && r.devices && r.devices.some((id) => !peerDevs.find((d) => d.id === id))) {
     const fresh = await devicesOf(peerId, true);
@@ -436,10 +456,17 @@ async function addContact(q) {
     return null;
   }
 }
-const inviteLink = () => `${location.origin}/?add=${st.me.id}&k=${st.me.invite}`;
+const inviteLink = () => `${location.origin}/?add=${st.me.number || st.me.id}&k=${st.me.invite}`;
 const at = (u) => (u.username ? '@' + u.username : '');
 
 // ---------------------------------------------------------------- main layout
+window.kovoBack = () => {
+  const w = $('.sheet-wrap');
+  if (w) { (w.close || (() => w.remove()))(); return true; }
+  if (document.body.classList.contains('in-chat')) { closeChat(); return true; }
+  return false;
+};
+
 let deferredInstall;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; renderList(); });
 
@@ -449,6 +476,7 @@ function renderMain() {
       h('aside', { class: 'side' },
         h('header', { class: 'side-head' },
           h('div', { class: 'brand', 'aria-label': 'KOVO' }, brandmark(true, 'head')),
+          h('button', { class: 'icon-btn', onclick: () => openQr('mine'), title: t('my_qr'), 'aria-label': t('my_qr') }, icon('qr')),
           h('button', { class: 'icon-btn', onclick: openAdd, title: t('add_contact'), 'aria-label': t('add_contact') }, icon('userplus')),
           h('button', { class: 'icon-btn', onclick: openSettings, title: t('settings'), 'aria-label': t('settings') }, icon('settings')),
           h('button', { class: 'me', onclick: openSettings, 'aria-label': t('settings') }, avatar(st.me, 34))),
@@ -472,7 +500,11 @@ function renderList() {
     .filter(({ c }) => !st.filter || c.name.toLowerCase().includes(st.filter) || (c.email || '').includes(st.filter) || (c.username || '').includes(st.filter.replace(/^@/, '')))
     .sort((a, b) => (b.chat.ts || 0) - (a.chat.ts || 0) || a.c.name.localeCompare(b.c.name));
   const kids = [];
-  if (deferredInstall) {
+  // Android phone in a browser: offer the KOVO app (it rings even when closed).
+  if (st.androidApk && /Android/i.test(navigator.userAgent) && !window.KovoAndroid) {
+    kids.push(h('a', { class: 'install', href: '/download/kovo.apk', download: 'KOVO.apk' },
+      icon('download'), h('span', {}, h('b', {}, t('get_android')), h('small', {}, t('get_android_text')))));
+  } else if (deferredInstall && !window.KovoAndroid) {
     kids.push(h('button', { class: 'install', onclick: async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; renderList(); } },
       icon('download'), h('span', {}, h('b', {}, t('install')), h('small', {}, t('install_text')))));
   }
@@ -779,32 +811,29 @@ function sheet(title, ...content) {
   return wrap;
 }
 
+// New contact: one search box over everyone on KOVO (name, @username, a KOVO number or an e-mail).
 function openAdd() {
-  const input = h('input', { type: 'search', placeholder: t('find_ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: false });
+  const input = h('input', { type: 'search', placeholder: t('find_ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: false, enterkeyhint: 'search' });
   const results = h('div', { class: 'found' });
-  const msg = h('div', { class: 'add-msg' });
-  const link = inviteLink();
   let timer, seq = 0;
   const isEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v);
   const act = (u) => {
     if (u.status === 'contact') return h('button', { class: 'btn sm ghost', onclick: () => { w.close(); openChat(u.id); } }, t('open_chat'));
-    if (u.status === 'sent') return h('span', { class: 'muted small' }, t('request_sent'));
+    if (u.status === 'sent') return h('span', { class: 'muted small nowrap' }, t('request_sent'));
     return h('button', { class: 'btn sm primary', onclick: async (e) => {
       e.currentTarget.disabled = true;
       if (await addContact({ id: u.id })) w.close();
-    } }, u.status === 'received' ? t('accept') : t('send_request'));
+    } }, u.status === 'received' ? t('accept') : t('add'));
   };
   const row = (u) => h('div', { class: 'row' }, avatar(u, 40),
-    h('div', { class: 'row-main' }, h('b', {}, u.name || u.username), h('small', { dir: 'ltr' }, '@' + u.username)), act(u));
-  // Everyone on KOVO, filtered as you type (by username or name); more on demand.
+    h('div', { class: 'row-main' }, h('b', {}, u.name || u.username), h('small', { dir: 'ltr' }, u.number || '@' + u.username)), act(u));
   const find = async (offset = 0) => {
     const v = input.value.trim(), my = ++seq;
-    msg.replaceChildren();
     if (isEmail(v)) {
       results.replaceChildren(h('button', { class: 'row', onclick: async () => {
         const ok = await addContact({ email: v });
         if (ok) return w.close();
-        if (ok === false) msg.replaceChildren(h('p', {}, t('no_user')), shareBtn(link));
+        if (ok === false) results.replaceChildren(h('p', { class: 'muted small hint' }, t('no_user')));
       } }, icon('mail'), h('div', { class: 'row-main' }, h('b', {}, v), h('small', {}, t('send_request')))));
       return;
     }
@@ -819,63 +848,90 @@ function openAdd() {
   };
   input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => find(), 250); };
   const w = sheet(t('add_contact'),
-    h('div', { class: 'qr-actions' },
-      h('button', { class: 'btn ghost', onclick: () => { w.close(); openScan(); } }, icon('scan'), t('scan_qr')),
-      h('button', { class: 'btn ghost', onclick: () => { w.close(); showMyQr(); } }, icon('qr'), t('my_qr'))),
-    h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); find(); } }, input),
-    msg, results,
-    h('div', { class: 'sec' }, t('invite')),
-    h('p', { class: 'muted small' }, t('invite_hint')),
-    h('div', { class: 'invite' }, h('code', {}, link), shareBtn(link)));
+    h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); find(); input.blur(); } }, icon('search'), input),
+    results);
+  w.querySelector('.sheet')?.classList.add('tall');
   find();
-  setTimeout(() => input.focus(), 50);
+  if (matchMedia('(min-width: 800px)').matches) setTimeout(() => input.focus(), 50);
 }
 
-// My QR code: the invite link. Scanning it (in KOVO or with any camera app) adds us both ways.
-function showMyQr() {
-  const link = inviteLink();
-  const img = h('img', { class: 'qr', alt: 'QR', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(link)) });
-  sheet(t('my_qr'),
-    h('div', { class: 'qr-card' }, img, h('b', {}, st.me.name), h('small', { dir: 'ltr' }, at(st.me))),
+// The QR window (header QR button): my code with my KOVO number, or scan someone else's.
+function openQr(tab = 'mine') {
+  const body = h('div', { class: 'qr-body' });
+  const tabs = h('div', { class: 'seg' });
+  let stopScan = () => {};
+  const show = (which) => {
+    stopScan(); stopScan = () => {};
+    tabs.replaceChildren(
+      h('button', { class: which === 'mine' ? 'on' : '', onclick: () => show('mine') }, icon('qr'), t('my_qr')),
+      h('button', { class: which === 'scan' ? 'on' : '', onclick: () => show('scan') }, icon('scan'), t('scan_qr')));
+    if (which === 'mine') body.replaceChildren(...myCode());
+    else { const s = scanner(w); body.replaceChildren(...s.nodes); stopScan = s.stop; }
+  };
+  const w = sheet(t('kovo_number'), tabs, body);
+  new MutationObserver((_, o) => { if (!w.isConnected) { stopScan(); o.disconnect(); } }).observe(document.body, { childList: true });
+  show(tab);
+}
+
+function myCode() {
+  const link = inviteLink(), num = st.me.number || '';
+  const img = h('img', { class: 'qr', alt: num, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(link)) });
+  return [
+    h('div', { class: 'qr-card' }, img, h('b', { class: 'num', dir: 'ltr' }, num), h('small', {}, st.me.name, ' · ', h('span', { dir: 'ltr' }, at(st.me)))),
+    h('div', { class: 'qr-btns' },
+      h('button', { class: 'btn ghost', onclick: async () => { try { await navigator.clipboard.writeText(num); toast(t('copied')); } catch { /* blocked */ } } }, icon('copy'), t('copy_number')),
+      shareBtn(link)),
     h('p', { class: 'muted small center' }, t('qr_hint')),
-    h('div', { class: 'invite' }, shareBtn(link)));
+  ];
 }
 
-// Scan someone's QR code with the camera (where the browser can read QR codes; otherwise the phone's camera app does it).
-async function openScan() {
+// Camera scan where the browser reads QR codes (Chrome on Android, the KOVO app); a number can always be typed.
+function scanner(w) {
   const status = h('p', { class: 'muted small center' }, t('scan_hint'));
   const video = h('video', { class: 'scan-video', playsinline: true, muted: true, autoplay: true });
-  const w = sheet(t('scan_qr'), h('div', { class: 'scan-box' }, video, h('i', { class: 'scan-frame' })), status);
-  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
-    video.parentElement.remove();
-    status.textContent = t('scan_unsupported');
-    return;
-  }
+  const box = h('div', { class: 'scan-box' }, video, h('i', { class: 'scan-frame' }));
+  const numIn = h('input', { placeholder: 'KOVO-213-0000000000', inputmode: 'text', autocapitalize: 'characters', autocomplete: 'off', spellcheck: false, dir: 'ltr' });
+  const byNumber = h('form', { class: 'add', onsubmit: async (e) => {
+    e.preventDefault();
+    const v = numIn.value.trim();
+    if (!v) return;
+    const ok = await addContact({ number: v });
+    if (ok) w.close();
+    else if (ok === false) toast(t('no_number'));
+  } }, numIn, h('button', { class: 'btn primary' }, t('add')));
   let stream, done = false;
   const stop = () => { done = true; stream?.getTracks().forEach((tr) => tr.stop()); };
-  const close = w.close; w.close = () => { stop(); close(); };
-  new MutationObserver((_, o) => { if (!w.isConnected) { stop(); o.disconnect(); } }).observe(document.body, { childList: true });
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    video.srcObject = stream; await video.play();
-  } catch { status.textContent = t('scan_no_camera'); return; }
-  const det = new BarcodeDetector({ formats: ['qr_code'] });
-  while (!done) {
-    await sleep(250);
-    let codes = [];
-    try { codes = await det.detect(video); } catch { /* frame not ready */ }
-    for (const c of codes) {
-      let u;
-      try { u = new URL(c.rawValue); } catch { continue; }
-      const id = u.searchParams.get('add');
-      if (u.origin !== location.origin || !id) { status.textContent = t('scan_not_kovo'); continue; }
-      stop(); w.close();
-      if (id === st.me.id) return toast(t('scan_self'));
-      await addContact({ id, invite: u.searchParams.get('k') || undefined });
-      return;
-    }
+  const nodes = [box, status, h('div', { class: 'sec' }, t('enter_number')), byNumber];
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    box.remove(); nodes.shift(); status.textContent = t('scan_unsupported');
+    return { nodes, stop };
   }
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (done) return stop();
+      video.srcObject = stream; await video.play();
+    } catch { status.textContent = t('scan_no_camera'); return; }
+    const det = new BarcodeDetector({ formats: ['qr_code'] });
+    while (!done) {
+      await sleep(250);
+      let codes = [];
+      try { codes = await det.detect(video); } catch { /* frame not ready */ }
+      for (const c of codes) {
+        let u;
+        try { u = new URL(c.rawValue); } catch { continue; }
+        const id = u.searchParams.get('add');
+        if (u.origin !== location.origin || !id) { status.textContent = t('scan_not_kovo'); continue; }
+        stop(); w.close();
+        if (id === st.me.id || id === st.me.number) return toast(t('scan_self'));
+        await addContact({ id, invite: u.searchParams.get('k') || undefined });
+        return;
+      }
+    }
+  })();
+  return { nodes, stop };
 }
+
 function shareBtn(link) {
   return h('button', { class: 'btn ghost', onclick: async () => {
     const text = t('invite_text') + link;
@@ -886,7 +942,7 @@ function shareBtn(link) {
 
 function chatMenu(c) {
   const w = sheet(c.name,
-    h('div', { class: 'profile' }, avatar(c, 72), h('b', {}, c.name), h('small', { dir: 'ltr' }, [at(c), c.email].filter(Boolean).join(' · ')), c.about ? h('p', {}, c.about) : null),
+    h('div', { class: 'profile' }, avatar(c, 72), h('b', {}, c.name), h('small', { dir: 'ltr' }, [at(c), c.number, c.email].filter(Boolean).join(' · ')), c.about ? h('p', {}, c.about) : null),
     h('button', { class: 'menu-item', onclick: () => { w.close(); showSafety(c); } }, icon('shield'), t('safety')),
     h('button', { class: 'menu-item', onclick: async () => { w.close(); await api('/api/contacts/block', { method: 'POST', body: { id: c.id, blocked: !c.blocked } }); await loadContacts(); openChat(c.id); } }, icon('ban'), c.blocked ? t('unblock') : t('block')),
     h('button', { class: 'menu-item danger', onclick: () => { w.close(); reportUser(c); } }, icon('flag'), t('report')),
@@ -924,7 +980,7 @@ async function openSettings() {
   const unameMsg = h('small', { class: 'muted' }, t('username_hint'));
   const devs = h('div', { class: 'devs' });
   const w = sheet(t('settings'),
-    h('div', { class: 'profile' }, avatar(st.me, 72), h('small', {}, st.me.email)),
+    h('div', { class: 'profile' }, avatar(st.me, 72), h('b', { class: 'num', dir: 'ltr' }, st.me.number || ''), h('small', {}, st.me.email)),
     h('label', { class: 'field-l' }, t('name'), name),
     h('label', { class: 'field-l' }, t('about'), about),
     h('label', { class: 'field-l' }, t('username'), h('div', { class: 'at-field' }, h('span', {}, '@'), uname), unameMsg),
@@ -941,9 +997,9 @@ async function openSettings() {
     h('button', { class: 'menu-item', onclick: () => { try { kovoRing(); } catch { /* no audio */ } } }, icon('bell'), t('ring_test')),
     'Notification' in window && Notification.permission === 'default' ? h('button', { class: 'menu-item', onclick: (e) => { Notification.requestPermission(); e.currentTarget.remove(); } }, icon('bell'), 'Notifications') : null,
     h('div', { class: 'sec' }, t('devices')), devs,
-    h('div', { class: 'sec' }, t('invite')), h('div', { class: 'invite' }, h('code', {}, inviteLink()), shareBtn(inviteLink())),
+    h('button', { class: 'menu-item', onclick: () => { w.close(); openQr('mine'); } }, icon('qr'), t('my_qr')),
     st.me.is_super ? h('a', { class: 'menu-item', href: '/admin' }, icon('shield'), t('admin')) : null,
-    h('button', { class: 'menu-item', onclick: async () => { await api('/api/logout', { method: 'POST' }); await S.wipe(); location.href = '/'; } }, icon('out'), t('sign_out')),
+    h('button', { class: 'menu-item', onclick: async () => { try { const tok = window.KovoAndroid?.pushToken(); if (tok) await api('/api/push', { method: 'DELETE', body: { token: tok } }); } catch { /* ignore */ } await api('/api/logout', { method: 'POST' }); await S.wipe(); location.href = '/'; } }, icon('out'), t('sign_out')),
     st.me.is_super ? null : h('button', { class: 'menu-item danger', onclick: async () => {
       if (!confirm(t('delete_confirm'))) return;
       await api('/api/me', { method: 'DELETE' }); await S.wipe(); location.href = '/';
@@ -1016,12 +1072,15 @@ async function iceServers() {
   return st.ice.list;
 }
 
+// Tells the server only "a call starts/ends" so it can ring the other person's KOVO Android app.
+const ringHint = (p) => (p.t === 'offer' ? { t: 'call', id: p.id, video: !!p.video } : p.t === 'end' ? { t: 'end', id: p.id } : undefined);
+
 async function startCall(peer, video) {
   if (st.call || st.incoming) return;
   const c = st.contacts.get(peer);
   const call = new Call({
     id: rid(), peerId: peer, video, iceServers: await iceServers(),
-    signal: (p, dev) => sendTo(peer, 'sig', p, { only: dev }).catch(() => {}),
+    signal: (p, dev) => sendTo(peer, 'sig', p, { only: dev, ring: ringHint(p) }).catch(() => {}),
   });
   st.call = call;
   callScreen(c, call, true);
@@ -1044,6 +1103,7 @@ async function onSignal(from, fromDevice, p) {
     st.incoming = { id: p.id, from, fromDevice, sdp: p.sdp, video: !!p.video, at: Date.now() };
     st.incoming.timer = setTimeout(() => dismissIncoming('missed'), 45_000);
     incomingScreen(c, st.incoming);
+    if (st.autoAnswer?.id === p.id && Date.now() < st.autoAnswer.until) { st.autoAnswer = null; answer(c, st.incoming); return; }
     notifyCall(c, p.video);
     return;
   }
@@ -1099,7 +1159,7 @@ async function answer(c, inc) {
   sendTo(st.me.id, 'sync', { t: 'stop-ring', id: inc.id }).catch(() => {});
   const call = new Call({
     id: inc.id, peerId: inc.from, video: inc.video, iceServers: await iceServers(),
-    signal: (p, dev) => sendTo(inc.from, 'sig', p, { only: dev || inc.fromDevice }).catch(() => {}),
+    signal: (p, dev) => sendTo(inc.from, 'sig', p, { only: dev || inc.fromDevice, ring: ringHint(p) }).catch(() => {}),
   });
   st.call = call;
   $('.call')?.remove();
@@ -1107,10 +1167,56 @@ async function answer(c, inc) {
   try { await call.accept(inc.sdp, inc.fromDevice); } catch (e) { console.warn(e); toast(t('mic_denied')); call.finish('failed', true); }
 }
 
+// Video calls: the small picture can be dragged anywhere and snaps to the nearest corner;
+// tapping it swaps the big and small pictures; tapping the big one hides/shows the buttons.
+function movablePip(el, localV, remoteV) {
+  let drag = null;
+  const small = () => (el.classList.contains('swap') ? remoteV : localV);
+  const place = (v, x, y) => { v.style.setProperty('--px', x + 'px'); v.style.setProperty('--py', y + 'px'); };
+  const snap = (v) => {
+    const r = v.getBoundingClientRect(), W = el.clientWidth, H = el.clientHeight, m = 16;
+    const top = Math.max(m, parseInt(getComputedStyle(el).paddingTop) - 20);
+    const x = r.left + r.width / 2 < W / 2 ? m : W - r.width - m;
+    const y = r.top + r.height / 2 < H / 2 ? top : H - r.height - 150;
+    place(v, x, y);
+  };
+  const down = (e) => {
+    const v = e.currentTarget;
+    if (v !== small()) return;
+    const r = v.getBoundingClientRect();
+    drag = { v, id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, moved: false };
+    v.setPointerCapture(e.pointerId); v.classList.add('dragging');
+  };
+  const move = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 6) drag.moved = true;
+    const r = drag.v.getBoundingClientRect();
+    place(drag.v, Math.min(el.clientWidth - r.width, Math.max(0, e.clientX - drag.dx)), Math.min(el.clientHeight - r.height, Math.max(0, e.clientY - drag.dy)));
+  };
+  const up = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { v, moved } = drag; drag = null;
+    v.classList.remove('dragging');
+    if (moved) return snap(v);
+    if (!el.classList.contains('has-video')) return;
+    // Tap: swap which picture is big; the new small one takes the old one's corner.
+    const r = v.getBoundingClientRect();
+    el.classList.toggle('swap');
+    const now = small();
+    for (const x of [localV, remoteV]) x.classList.toggle('pip', x === now), x.classList.toggle('full', x !== now);
+    place(now, r.left, r.top);
+  };
+  for (const v of [localV, remoteV]) {
+    v.addEventListener('pointerdown', down); v.addEventListener('pointermove', move);
+    v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+    v.addEventListener('click', () => { if (v.classList.contains('full') && el.classList.contains('has-video')) el.classList.toggle('bare'); });
+  }
+}
+
 function callScreen(c, call, outgoing) {
   $('.call')?.remove();
-  const remoteV = h('video', { class: 'remote', autoplay: true, playsinline: true });
-  const localV = h('video', { class: 'local', autoplay: true, playsinline: true, muted: true });
+  const remoteV = h('video', { class: 'remote full', autoplay: true, playsinline: true });
+  const localV = h('video', { class: 'local pip', autoplay: true, playsinline: true, muted: true });
   localV.muted = true;
   const remoteA = h('audio', { autoplay: true });
   const status = h('p', { class: 'status' }, t(outgoing ? 'calling' : 'connecting'));
@@ -1128,6 +1234,7 @@ function callScreen(c, call, outgoing) {
     h('div', { class: 'call-bg' }), remoteV, remoteA, localV, top, quality,
     h('div', { class: 'call-actions' }, muteB, call.video ? camB : null, call.video ? flipB : null, lowB, endB));
   document.body.append(el);
+  movablePip(el, localV, remoteV);
   if (outgoing) ring('out');
   call.onLocalStream = (s) => { localV.srcObject = s; };
   call.onRemoteStream = (s) => {
@@ -1138,12 +1245,14 @@ function callScreen(c, call, outgoing) {
   call.onState = (s) => {
     if (s === 'connecting') { stopRing(); status.textContent = t('connecting'); }
     if (s === 'active') {
+      try { window.KovoAndroid?.callState(true, !!call.video); } catch { /* not the app */ }
       stopRing(); status.textContent = '';
       const t0 = Date.now();
       tick = setInterval(() => { timer.textContent = fmtDur(Math.floor((Date.now() - t0) / 1000)); }, 1000);
     }
   };
   call.onEnd = async (reason, dur) => {
+    try { window.KovoAndroid?.callState(false, false); } catch { /* not the app */ }
     stopRing(); clearInterval(tick);
     status.textContent = t(reason === 'busy' ? 'call_busy' : reason === 'declined' ? 'call_declined' : reason === 'failed' ? 'call_failed' : reason === 'no_answer' ? 'no_answer' : 'call_ended');
     if (reason === 'busy') tone([480, 620], 0.4, 0.05);

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="e2e">chiffré de bout en bout</string>
+    <string name="ch_calls">Appels entrants</string>
+    <string name="ch_messages">Messages</string>
+    <string name="ch_active">Appel en cours</string>
+    <string name="incoming_voice">Appel vocal KOVO</string>
+    <string name="incoming_video">Appel vidéo KOVO</string>
+    <string name="answer">Répondre</string>
+    <string name="decline">Refuser</string>
+    <string name="new_message">Nouveau message</string>
+    <string name="missed_call">Appel manqué</string>
+    <string name="call_in_progress">Appel KOVO en cours</string>
+    <string name="tap_to_return">Touchez pour revenir à l’appel</string>
+    <string name="fsi_title">Afficher les appels en plein écran</string>
+    <string name="fsi_text">Pour que les appels KOVO sonnent en plein écran même téléphone verrouillé, autorisez KOVO à utiliser les notifications plein écran.</string>
+    <string name="fsi_open">Autoriser</string>
+    <string name="later">Plus tard</string>
+</resources>

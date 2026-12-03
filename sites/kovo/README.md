@@ -84,6 +84,38 @@ One-time set-up after the first install:
    People then type their e-mail on the welcome page and get a one-time link (15 min); opening it creates the account.
 4. `admin-enroll.js` → open the link → add the security key.
 
+## Android app (android/)
+
+The KOVO app for Android is the KOVO web app in a WebView plus what a page cannot do by itself:
+a full-screen ringing screen with KOVO's own ringtone (also over the lock screen), message alerts while
+KOVO is closed, a foreground service that keeps a call going with the screen off, and Google sign-in
+(opened in the phone's browser, which hands a one-time link back to the app via
+`intent://auth?t=…;package=tech.zayd1.kovo`). Package `tech.zayd1.kovo`, minSdk 26.
+
+Build (on the VPS, the only place with the signing key `/home/builder/keys/kovo.p12` + `kovo-pass`):
+
+    bash sites/kovo/android/scripts/build-release.sh <code> <name> [--publish]
+
+`--publish` puts it at https://kovo.1zayd1.tech/download/kovo.apk (file `/var/lib/kovo/downloads/KOVO.apk`);
+Android browsers then see "Get the KOVO app for Android". Signing certificate SHA-256 starts `3d99ad34`;
+it is also `ANDROID_CERT_SHA256` in `/home/kovo/.env` (served at `/.well-known/assetlinks.json`, so e-mail
+sign-in links open the app).
+
+### Ringing while KOVO is closed (Firebase Cloud Messaging)
+
+Push needs a Firebase project (free). The push carries only the caller's name and an id, never message text.
+1. https://console.firebase.google.com › Add project › pick the existing Google Cloud project **kovo-516520**.
+2. Project settings › General › Add app › Android, package `tech.zayd1.kovo`. Copy from the shown config:
+   App ID (`1:…:android:…`), API key, Project ID, Sender ID (project number). Put them on the VPS in
+   `/home/builder/kovo-android/firebase.properties` as `appId=…`, `apiKey=…`, `projectId=…`, `senderId=…`,
+   then build again.
+3. Project settings › Service accounts › Generate new private key. Save the JSON on the VPS as
+   `/var/lib/kovo/secrets/firebase-service-account.json` (owner kovo, mode 600). The server picks it up within
+   a minute (or set `FIREBASE_SERVICE_ACCOUNT=` to another path). Never put it in git.
+
+Phones from some makers (Infinix/Tecno/Xiaomi…) stop apps in the background: set KOVO's battery use to
+"No restrictions" so calls always ring.
+
 ## Next steps (not in 1.0)
 
 - **Rust core**: move the crypto to a Rust library (OpenMLS / libsignal-style double ratchet for per-message
