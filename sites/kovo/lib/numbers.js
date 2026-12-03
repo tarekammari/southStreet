@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { get, run, all } from './db.js';
 
-// KOVO numbers: KOVO-<country calling code>-<10 random digits>, e.g. KOVO-213-4820193375.
+// KOVO numbers: KOVO-<country calling code>-<3 random letters><3 random digits>, e.g. KOVO-213-KMB482.
+// Letters skip I and O (they look like 1 and 0). The first numbers had 10 digits (KOVO-213-4820193375);
+// those were replaced by short ones but still lead to the same person.
 // The country is where the account was first used (from the IP address; Algeria when unknown).
 // Every number ever handed out stays in kovo_numbers, so a number is never given to a second person,
 // even after its owner deleted the account.
@@ -20,29 +22,45 @@ UZ998 VA39 VC1 VE58 VG1 VI1 VN84 VU678 WF681 WS685 XK383 YE967 YT262 ZA27 ZM260 
 
 export const callingCode = (country) => CODES[String(country || '').toUpperCase()] || '213';
 
-const RE = /^KOVO-?(\d{1,4})-?(\d{10})$/;
-// "kovo 213 482 019 3375", "KOVO-213-4820193375" → "KOVO-213-4820193375" ('' when it is not a number).
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const SHORT = /^(?:KOVO-?)?(\d{1,4})-?([A-Z]{3}\d{3})$/;   // the KOVO- in front may be left out
+const LONG = /^KOVO-?(\d{1,4})-?(\d{10})$/;
+// "kovo 213 kmb 482", "213-KMB482", "KOVO-213-4820193375" → "KOVO-213-KMB482" … ('' when it is not a number).
 export function parseNumber(v) {
-  const m = String(v || '').toUpperCase().replace(/[\s.()+_]/g, '').replace(/^KOVO(?=\d)/, 'KOVO-').match(RE);
+  const s = String(v || '').toUpperCase().replace(/[\s.()+_]/g, '');
+  const m = s.match(SHORT) || s.match(LONG);
   return m ? `KOVO-${m[1]}-${m[2]}` : '';
 }
 
+/** The person a KOVO number belongs to (old long numbers included). */
+export function userByNumber(num) {
+  if (!num) return null;
+  return get(`SELECT u.* FROM kovo_numbers n JOIN users u ON u.id = n.user_id WHERE n.number = ? AND u.disabled = 0`, num) || null;
+}
+
+const isShort = (n) => /-[A-Z]{3}\d{3}$/.test(n || '');
+
 export function assignNumber(user, country) {
-  if (user.kovo_number) return user.kovo_number;
+  if (isShort(user.kovo_number)) return user.kovo_number;
   const cc = callingCode(country);
   for (;;) {
-    const n = `KOVO-${cc}-${String(crypto.randomInt(0, 1e10)).padStart(10, '0')}`;
+    let tail = '';
+    for (let i = 0; i < 3; i++) tail += LETTERS[crypto.randomInt(0, LETTERS.length)];
+    const n = `KOVO-${cc}-${tail}${String(crypto.randomInt(0, 1000)).padStart(3, '0')}`;
     if (get('SELECT 1 FROM kovo_numbers WHERE number = ?', n)) continue;
     run('INSERT INTO kovo_numbers (number, user_id, issued_at) VALUES (?,?,?)', n, user.id, Date.now());
-    run('UPDATE users SET kovo_number = ? WHERE id = ? AND kovo_number IS NULL', n, user.id);
-    return get('SELECT kovo_number FROM users WHERE id = ?', user.id).kovo_number;
+    run('UPDATE users SET kovo_number = ? WHERE id = ?', n, user.id);
+    return n;
   }
 }
 
-// Accounts made before numbers existed: use the country of their latest sign-in.
+// Accounts without a number, or still with an old 10-digit one: give them a short one
+// (same country code; for accounts with no number, the country of their latest sign-in).
 export function backfillNumbers() {
-  for (const u of all('SELECT * FROM users WHERE kovo_number IS NULL')) {
-    const s = get("SELECT country FROM sessions WHERE user_id = ? AND country != '' ORDER BY last_seen DESC LIMIT 1", u.id);
-    assignNumber(u, s?.country);
+  for (const u of all('SELECT * FROM users')) {
+    if (isShort(u.kovo_number)) continue;
+    const old = u.kovo_number?.match(/^KOVO-(\d{1,4})-/)?.[1];
+    const s = old ? null : get("SELECT country FROM sessions WHERE user_id = ? AND country != '' ORDER BY last_seen DESC LIMIT 1", u.id);
+    assignNumber(u, old ? Object.keys(CODES).find((k) => CODES[k] === old) : s?.country);
   }
 }

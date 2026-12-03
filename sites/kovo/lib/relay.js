@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { get, run, all, tx, audit } from './db.js';
 import { rid, now, fail, str, int, oneOf, rateLimit, readBody, deviceLabel } from './util.js';
 import { normalize, problem, usernameFree } from './usernames.js';
-import { parseNumber } from './numbers.js';
+import { parseNumber, userByNumber } from './numbers.js';
 import { pushToUser, nameOf } from './push.js';
 
 // The relay: device public keys, contacts, and sealed envelopes. The server routes envelopes by
@@ -183,9 +183,10 @@ export function searchUsers(ctx) {
   rateLimit('search:' + ctx.user.id, 120, 60_000);
   const num = parseNumber(ctx.url.searchParams.get('q'));
   if (num) {
-    const u = get(`SELECT u.* FROM users u WHERE u.kovo_number = ? AND u.disabled = 0 AND u.terms_version > 0 AND u.id != ?
-      AND NOT EXISTS (SELECT 1 FROM contacts b WHERE b.owner_id = u.id AND b.peer_id = ? AND b.blocked = 1)`, num, ctx.user.id, ctx.user.id);
-    return { users: u ? [{ id: u.id, name: u.name, picture: u.picture, username: u.username, number: num, status: relation(ctx.user.id, u.id) }] : [], more: false };
+    let u = userByNumber(num);
+    if (u && (u.terms_version <= 0 || u.id === ctx.user.id
+      || get('SELECT 1 FROM contacts WHERE owner_id = ? AND peer_id = ? AND blocked = 1', u.id, ctx.user.id))) u = null;
+    return { users: u ? [{ id: u.id, name: u.name, picture: u.picture, username: u.username, number: u.kovo_number, status: relation(ctx.user.id, u.id) }] : [], more: false };
   }
   const q = normalize(ctx.url.searchParams.get('q')).slice(0, 40);
   const offset = int(ctx.url.searchParams.get('offset'), 0, 100_000), PAGE = 30;
@@ -206,7 +207,7 @@ export function addContact(ctx, b) {
   rateLimit('add:' + ctx.user.id, 40, 3600_000);
   let peer;
   const num = parseNumber(b.number || b.id);
-  if (num) peer = get('SELECT * FROM users WHERE kovo_number = ? AND disabled = 0', num);
+  if (num) peer = userByNumber(num);
   else if (b.id) peer = get('SELECT * FROM users WHERE id = ? AND disabled = 0', str(b.id, 40));
   else if (b.username) peer = get('SELECT * FROM users WHERE username = ? AND disabled = 0', normalize(b.username).slice(0, 20));
   else peer = get('SELECT * FROM users WHERE email = ? AND disabled = 0', str(b.email, 120).toLowerCase());

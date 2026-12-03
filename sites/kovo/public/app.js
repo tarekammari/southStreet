@@ -532,12 +532,17 @@ function renderList() {
   }
   for (const { c, chat } of items) {
     const typing = st.typing.get(c.id) > Date.now();
-    kids.push(h('button', { class: 'row' + (st.active === c.id ? ' on' : ''), onclick: () => openChat(c.id) },
+    // Quick call: voice and video right in the list (only with accepted contacts).
+    const quick = (video) => h('button', { class: 'qcall', title: t(video ? 'video_call' : 'voice_call'), 'aria-label': t(video ? 'video_call' : 'voice_call') + ' · ' + c.name,
+      onclick: (e) => { e.stopPropagation(); startCall(c.id, video); } }, icon(video ? 'video' : 'phone'));
+    const calls = c.blocked || c.pending ? null : h('div', { class: 'row-calls' }, quick(false), quick(true));
+    kids.push(h('div', { class: 'row' + (st.active === c.id ? ' on' : ''), role: 'button', tabindex: 0, onclick: () => openChat(c.id),
+      onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); openChat(c.id); } } },
       avatar(c),
       h('div', { class: 'row-main' },
         h('div', { class: 'row-top' }, h('b', {}, c.name), chat.ts ? h('small', { class: chat.unread ? 'accent' : '' }, fmtDay(chat.ts) === t('today') ? fmtTime(chat.ts) : fmtDay(chat.ts)) : null),
         h('div', { class: 'row-bot' }, h('span', { class: typing ? 'accent' : '', dir: 'auto' }, typing ? t('typing') : c.blocked ? '⛔ ' + t('block') : c.pending ? '⏳ ' + t('request_sent') : (chat.lastMsg ? preview(chat.lastMsg) : chat.last) || c.about || at(c) || ''),
-          chat.unread ? h('i', { class: 'badge' }, chat.unread) : null))));
+          chat.unread ? h('i', { class: 'badge' }, chat.unread) : null)), calls));
   }
   if (!items.length && !st.requests.length) kids.push(h('div', { class: 'list-empty' }, h('button', { class: 'btn primary', onclick: openAdd }, icon('userplus'), t('add_contact'))));
   list.replaceChildren(...kids);
@@ -903,7 +908,7 @@ function scanner(w) {
   const status = h('p', { class: 'muted small center' }, t('scan_hint'));
   const video = h('video', { class: 'scan-video', playsinline: true, muted: true, autoplay: true });
   const box = h('div', { class: 'scan-box' }, video, h('i', { class: 'scan-frame' }));
-  const numIn = h('input', { placeholder: 'KOVO-213-0000000000', inputmode: 'text', autocapitalize: 'characters', autocomplete: 'off', spellcheck: false, dir: 'ltr' });
+  const numIn = h('input', { placeholder: 'KOVO-213-ABC123', inputmode: 'text', autocapitalize: 'characters', autocomplete: 'off', spellcheck: false, dir: 'ltr' });
   const byNumber = h('form', { class: 'add', onsubmit: async (e) => {
     e.preventDefault();
     const v = numIn.value.trim();

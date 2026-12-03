@@ -139,12 +139,14 @@ test('usernames: search, request, accept, decline, invite link', async () => {
   const me = async (u) => (await u.call('/api/me')).body.user;
   const [mc, md, me_] = [await me(c), await me(d), await me(e)];
   assert.match(mc.username, /^[a-z][a-z0-9._]{2,19}$/, 'every account gets a username');
-  assert.match(mc.number, /^KOVO-\d{1,4}-\d{10}$/, 'every account gets a KOVO number');
+  assert.match(mc.number, /^KOVO-\d{1,4}-[A-HJ-NP-Z]{3}\d{3}$/, 'every account gets a short KOVO number');
   assert.notEqual(mc.number, md.number);
   // A KOVO number (any spacing) finds exactly that person.
   const byNum = (await e.call('/api/users/search?q=' + encodeURIComponent(md.number.toLowerCase().replace(/-/g, ' ')))).body.users;
   assert.equal(byNum.length, 1); assert.equal(byNum[0].id, md.id);
-  assert.equal((await e.call('/api/users/search?q=KOVO-999-0000000000')).body.users.length, 0);
+  assert.equal((await e.call('/api/users/search?q=KOVO-999-AAA000')).body.users.length, 0);
+  const noPrefix = (await e.call('/api/users/search?q=' + encodeURIComponent(md.number.slice(5)))).body.users;
+  assert.equal(noPrefix[0]?.id, md.id, 'the KOVO- in front can be left out');
   // The QR/invite link carries the number; with the right key it adds both ways.
   const viaNumber = await e.call('/api/contacts', { method: 'POST', body: { id: md.number, invite: md.invite } });
   assert.equal(viaNumber.body.contact.pending, false);
