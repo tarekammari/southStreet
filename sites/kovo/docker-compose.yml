@@ -1,0 +1,17 @@
+# docker compose up -d   — KOVO on port 3400 behind your own HTTPS proxy. Data stays in ./data.
+services:
+  kovo:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:3400:3400"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]

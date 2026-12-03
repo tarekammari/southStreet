@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="e2e">مشفّر بين الطرفين</string>
+    <string name="ch_calls">المكالمات الواردة</string>
+    <string name="ch_messages">الرسائل</string>
+    <string name="ch_active">مكالمة جارية</string>
+    <string name="incoming_voice">مكالمة صوتية على KOVO</string>
+    <string name="incoming_video">مكالمة فيديو على KOVO</string>
+    <string name="answer">رد</string>
+    <string name="decline">رفض</string>
+    <string name="new_message">رسالة جديدة</string>
+    <string name="missed_call">مكالمة فائتة</string>
+    <string name="call_in_progress">مكالمة KOVO جارية</string>
+    <string name="tap_to_return">اضغط للعودة إلى المكالمة</string>
+    <string name="fsi_title">عرض المكالمات على كامل الشاشة</string>
+    <string name="fsi_text">حتى ترنّ مكالمات KOVO على كامل الشاشة حتى والهاتف مقفل، اسمح لـ KOVO باستعمال الإشعارات بملء الشاشة.</string>
+    <string name="fsi_open">سماح</string>
+    <string name="later">لاحقاً</string>
+    <string name="ring_kovo">KOVO</string>
+    <string name="ring_zorna">زرنة سوفية</string>
+    <string name="ring_majd">مجد</string>
+</resources>

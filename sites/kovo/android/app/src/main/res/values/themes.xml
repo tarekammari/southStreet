@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kovo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#d70015</item>
+        <item name="android:colorAccent">#16a34a</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Theme.Kovo.Call" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0d1014</item>
+        <item name="android:statusBarColor">#0d1014</item>
+    </style>
+</resources>
