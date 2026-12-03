@@ -42,7 +42,12 @@ function loadFiles() {
     let raw = fs.readFileSync(path.join(pub, name));
     const type = TYPES[path.extname(name)] || 'application/octet-stream';
     // Module imports ('./x.js') get the version too, so every file of a release is cached for good.
-    if (name.endsWith('.js') && name !== 'sw.js') raw = Buffer.from(raw.toString().replace(/(from\s+'\.\/)([\w.-]+\.js)'/g, (m, a, n) => (first[n] ? `${a}${n}?v=${first[n]}'` : m)));
+    // So do files a script fetches by its full name ('/static/sr2x.json').
+    if (name.endsWith('.js') && name !== 'sw.js') {
+      raw = Buffer.from(raw.toString()
+        .replace(/(from\s+'\.\/)([\w.-]+\.js)'/g, (m, a, n) => (first[n] ? `${a}${n}?v=${first[n]}'` : m))
+        .replace(/'\/static\/([\w.-]+\.(?:json|wav))'/g, (m, n) => (first[n] ? `'/static/${n}?v=${first[n]}'` : m)));
+    }
     const hash = hashOf(raw);
     versions[name] = hash;
     files.set('/static/' + name, { raw, type, etag: `"${hash}"`, ...compress(raw, type) });
