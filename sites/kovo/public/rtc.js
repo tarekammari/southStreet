@@ -13,8 +13,9 @@
 //  - the call starts at a good bitrate instead of ramping up from a blurry first few seconds.
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+// Full HD (1920×1080) from the camera; what is sent follows the line (see tune()).
 const VIDEO = (facing = 'user', low = false) => ({
-  facingMode: facing, width: { ideal: low ? 480 : 1280 }, height: { ideal: low ? 360 : 720 }, frameRate: { ideal: low ? 15 : 30, max: 30 },
+  facingMode: facing, width: { ideal: low ? 640 : 1920 }, height: { ideal: low ? 360 : 1080 }, frameRate: { ideal: low ? 15 : 30, max: 30 },
 });
 
 function tuneOpus(sdp, low) {
@@ -28,15 +29,15 @@ function tuneOpus(sdp, low) {
 // Is AV1 encoded in hardware here? (Software AV1 would heat a phone and drop frames.)
 let av1Fast = false;
 try {
-  navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/AV1', width: 1280, height: 720, bitrate: 1_200_000, framerate: 30 } })
+  navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/AV1', width: 1920, height: 1080, bitrate: 3_000_000, framerate: 30 } })
     .then((r) => { av1Fast = !!(r?.supported && r.powerEfficient); }).catch(() => {});
 } catch { /* not available */ }
 
-// Start video at ~1 Mb/s (browsers otherwise begin at ~300 kb/s and look blurry for the first seconds).
+// Start video at ~1.5 Mb/s (browsers otherwise begin at ~300 kb/s and look blurry for the first seconds); up to 6 Mb/s.
 function tuneVideo(sdp) {
   const pts = [...sdp.matchAll(/a=rtpmap:(\d+) (VP9|VP8|H264|AV1)\/90000/gi)].map((m) => m[1]);
   for (const pt of pts) {
-    const add = 'x-google-start-bitrate=1000;x-google-min-bitrate=120;x-google-max-bitrate=2500';
+    const add = 'x-google-start-bitrate=1500;x-google-min-bitrate=120;x-google-max-bitrate=6000';
     const fmtp = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
     sdp = fmtp.test(sdp) ? sdp.replace(fmtp, (l, p) => (p.includes('x-google-start-bitrate') ? l : `a=fmtp:${pt} ${p};${add}`))
       : sdp.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1\r\na=fmtp:${pt} ${add}`);
@@ -178,16 +179,37 @@ export class Call {
     return this.camOff;
   }
 
+  /** Front ↔ back camera. Most phones cannot open two cameras at once, so the current one is closed first. */
   async flip() {
-    if (!this.pc || !this.local?.getVideoTracks().length) return;
-    this.facing = this.facing === 'user' ? 'environment' : 'user';
-    const s = await navigator.mediaDevices.getUserMedia({ video: VIDEO(this.facing, this.low) });
-    const nt = s.getVideoTracks()[0];
-    const sender = this.pc.getSenders().find((x) => x.track?.kind === 'video');
-    const old = this.local.getVideoTracks()[0];
+    const old = this.local?.getVideoTracks()[0];
+    if (!this.pc || !old) return false;
+    const sender = this.pc.getSenders().find((x) => x.track?.kind === 'video' || x === this.videoSender);
+    this.videoSender = sender;
+    const want = this.facing === 'user' ? 'environment' : 'user';
+    const oldId = old.getSettings?.().deviceId;
+    old.stop();
+    const gum = (video) => navigator.mediaDevices.getUserMedia({ video }).then((s) => s.getVideoTracks()[0]);
+    const base = VIDEO(want, this.low);
+    let nt = null;
+    try { nt = await gum({ ...base, facingMode: { exact: want } }); } catch { /* this phone does not name its cameras: try by device */ }
+    if (!nt) {
+      try {
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        const pick = cams.find((d) => d.deviceId !== oldId && (want === 'environment' ? /back|rear|environment|arrière|0$/i : /front|user|face/i).test(d.label))
+          || cams.find((d) => d.deviceId && d.deviceId !== oldId);
+        if (pick) nt = await gum({ ...base, facingMode: undefined, deviceId: { exact: pick.deviceId } });
+      } catch { /* fall through */ }
+    }
+    let ok = !!nt;
+    if (!nt) nt = await gum(VIDEO(this.facing, this.low)).catch(() => null);   // could not switch: reopen the camera we had
+    if (!nt) return false;
+    if (ok) this.facing = want;
+    nt.contentHint = 'detail';
+    nt.enabled = !this.camOff;
     await sender?.replaceTrack(nt);
-    this.local.removeTrack(old); old.stop(); this.local.addTrack(nt);
+    this.local.removeTrack(old); this.local.addTrack(nt);
     this.onLocalStream?.(this.local);
+    return ok;
   }
 
   setLowData(on) { this.low = on; this.tune(on ? 0.3 : 1); }
@@ -204,9 +226,9 @@ export class Call {
         const pause = level <= 0.1 ? true : level >= 0.2 ? false : !!this.videoPaused;
         if (pause !== !!this.videoPaused) { this.videoPaused = pause; this.onVideoPaused?.(pause); }
         p.encodings[0].active = !pause;
-        p.encodings[0].maxBitrate = Math.round(150_000 + 2_350_000 * level);
-        // Weak line: keep the picture sharp, give up smoothness first; only a very bad line shrinks it.
-        p.encodings[0].scaleResolutionDownBy = level < 0.2 ? 2 : level < 0.35 ? 1.5 : 1;
+        p.encodings[0].maxBitrate = Math.round(150_000 + 5_850_000 * level);
+        // 1080p from ~2.5 Mb/s, 720p from ~1.3 Mb/s, then 540p and 360p: always the sharpest picture the line can carry.
+        p.encodings[0].scaleResolutionDownBy = level >= 0.4 ? 1 : level >= 0.2 ? 1.5 : level >= 0.1 ? 2 : 3;
         p.encodings[0].maxFramerate = level < 0.25 ? 12 : level < 0.5 ? 20 : 30;
         p.encodings[0].priority = 'high';
         p.degradationPreference = level < 0.7 ? 'maintain-resolution' : 'balanced';
@@ -234,9 +256,9 @@ export class Call {
       lastLost = lost; lastSent = sent;
       const loss = ds > 0 ? dl / ds : 0;
       const cap = this.low ? 0.3 : 1;
-      let next = loss > 0.08 || rtt > 0.6 ? Math.max(0.1, level * 0.6) : loss < 0.02 && rtt < 0.3 ? Math.min(cap, level + 0.1) : level;
+      let next = loss > 0.08 || rtt > 0.6 ? Math.max(0.1, level * 0.6) : loss < 0.02 && rtt < 0.3 ? Math.min(cap, level + 0.08) : level;
       // The browser's own estimate of the line's speed: never ask for more than ~85% of it (voice comes first).
-      if (abr) next = Math.min(next, Math.max(0.1, (abr * 0.85 - 190_000) / 2_350_000));
+      if (abr) next = Math.min(next, Math.max(0.1, (abr * 0.85 - 190_000) / 5_850_000));
       if (Math.abs(next - level) > 0.05) { level = next; this.tune(level); }
       this.onQuality?.(loss > 0.08 || rtt > 0.6 ? 'poor' : loss > 0.03 || rtt > 0.35 ? 'fair' : 'good');
     }, 2000);

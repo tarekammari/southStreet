@@ -1320,7 +1320,12 @@ function callScreen(c, call, outgoing) {
   const weak = h('div', { class: 'call-weak' }, t('video_paused'));
   const muteB = btn('mic', t('mute'), () => { const m = call.toggleMute(); muteB.classList.toggle('on', m); muteB.firstChild.replaceWith(icon(m ? 'micoff' : 'mic')); });
   const camB = btn('video', t('camera'), () => { const off = call.toggleCamera(); camB.classList.toggle('on', off); camB.firstChild.replaceWith(icon(off ? 'camoff' : 'video')); });
-  const flipB = btn('flip', t('flip'), () => call.flip());
+  const flipB = btn('flip', t('flip'), async () => {
+    flipB.disabled = true;
+    try { if (!(await call.flip())) toast(t('flip_fail')); } catch { toast(t('flip_fail')); }
+    localV.classList.toggle('rear', call.facing === 'environment');   // the back camera is not shown mirrored
+    flipB.disabled = false;
+  });
   const lowB = btn('leaf', t('low_data'), () => { call.setLowData(!call.low); lowB.classList.toggle('on', call.low); });
   const endB = btn('hangup', t('end'), () => call.hangup(), 'red');
   const el = h('div', { class: 'call' + (call.video ? ' is-video' : '') },
