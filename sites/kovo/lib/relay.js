@@ -286,7 +286,8 @@ export function send(ctx, b) {
   // Wake the KOVO Android app: a call rings every phone of theirs (an open app shows its own screen
   // instead); a message alerts only phones that are not connected right now. No message text is sent.
   if (out.some((o) => targets.get(o.device) === to)) {
-    const who = nameOf(ctx.user.id), from = { from: ctx.user.id, name: who.name || who.username };
+    // ('from' is a word Firebase keeps for itself: a message with it is refused, so the sender goes in 'peer'.)
+    const who = nameOf(ctx.user.id), from = { peer: ctx.user.id, name: who.name || who.username };
     const ring = b.ring && typeof b.ring === 'object' ? b.ring : null;
     if (kind === 'sig' && ring?.t === 'call') pushToUser(to, { type: 'call', ...from, call: str(ring.id, 40), video: ring.video ? '1' : '0' }, { ttl: 45 });
     else if (kind === 'sig' && ring?.t === 'end') pushToUser(to, { type: 'call_end', ...from, call: str(ring.id, 40) }, { ttl: 60 });

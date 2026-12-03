@@ -35,5 +35,5 @@ mkdir -p dist
 scp -q -o BatchMode=yes "$VPS:/tmp/KOVO-$NAME.apk" "dist/KOVO-$NAME.apk"
 ls -la "dist/KOVO-$NAME.apk"
 if [ "$PUBLISH" = "--publish" ]; then
-  ssh -o BatchMode=yes "$VPS" "install -d -o kovo -g kovo -m 755 /var/lib/kovo/downloads && install -o kovo -g kovo -m 644 /tmp/KOVO-$NAME.apk /var/lib/kovo/downloads/KOVO.apk && echo Published"
+  ssh -o BatchMode=yes "$VPS" "install -d -o kovo -g kovo -m 755 /var/lib/kovo/downloads && install -o kovo -g kovo -m 644 /tmp/KOVO-$NAME.apk /var/lib/kovo/downloads/KOVO.apk && echo $NAME > /var/lib/kovo/downloads/KOVO.version && chown kovo:kovo /var/lib/kovo/downloads/KOVO.version && echo Published"
 fi

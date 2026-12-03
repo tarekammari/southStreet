@@ -183,6 +183,27 @@ function takeInvite() {
   } catch { return null; }
 }
 
+// ---------------------------------------------------------------- version
+// In the Android app, the app's own version; in a browser, the website's.
+const appVersion = () => { try { if (window.KovoAndroid?.version) return window.KovoAndroid.version(); } catch { /* ignore */ } return $('meta[name=kovo-version]')?.content || ''; };
+const verNum = (v) => String(v || '').split('.').map((x) => parseInt(x, 10) || 0);
+function olderThan(a, b) {
+  const x = verNum(a), y = verNum(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+}
+{ const sv = $('#splash-ver'); if (sv) sv.textContent = 'v' + appVersion(); }
+// The Android app checks, each time it opens, whether a newer app is on offer.
+function checkAppUpdate(me) {
+  const A = window.KovoAndroid;
+  if (!A || !me.android_version || !olderThan(appVersion(), me.android_version) || $('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar', role: 'status' }, icon('download'),
+    h('span', {}, t('app_update').replace('{v}', me.android_version)),
+    h('a', { class: 'btn primary sm', href: '/download/kovo.apk' }, t('update_app')),
+    h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => bar.remove() }, icon('x')));
+  document.body.append(bar);
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   applyDir();
@@ -190,6 +211,7 @@ async function boot() {
   let me;
   try { me = await api('/api/me'); } catch { return renderOffline(); }
   onVersion(me.build);
+  checkAppUpdate(me);
   keepInvite();
   if (!me.user) { renderLogin(me); return splashConnected(); }
   st.me = me.user;
@@ -488,7 +510,7 @@ function renderMain() {
     h('div', { class: 'shell' },
       h('aside', { class: 'side' },
         h('header', { class: 'side-head' },
-          h('div', { class: 'brand', 'aria-label': 'KOVO' }, brandmark(true, 'head')),
+          h('div', { class: 'brand', 'aria-label': 'KOVO ' + appVersion() }, brandmark(true, 'head'), h('small', { class: 'ver' }, 'v' + appVersion())),
           h('button', { class: 'icon-btn', onclick: () => openQr('mine'), title: t('my_qr'), 'aria-label': t('my_qr') }, icon('qr')),
           h('button', { class: 'icon-btn', onclick: openAdd, title: t('add_contact'), 'aria-label': t('add_contact') }, icon('userplus')),
           h('button', { class: 'icon-btn', onclick: openSettings, title: t('settings'), 'aria-label': t('settings') }, icon('settings')),
@@ -1062,7 +1084,7 @@ async function openSettings() {
       if (!confirm(t('delete_confirm'))) return;
       await api('/api/me', { method: 'DELETE' }); await S.wipe(); location.href = '/';
     } }, icon('trash'), t('delete_account')),
-    h('p', { class: 'legal' }, h('a', { href: '/terms', target: '_blank' }, t('terms_read')), ' · KOVO 1.0'));
+    h('p', { class: 'legal' }, h('a', { href: '/terms', target: '_blank' }, t('terms_read')), ' · KOVO ' + appVersion()));
   void w;
   const { devices } = await api('/api/devices');
   devs.replaceChildren(...devices.map((d) => h('div', { class: 'dev' }, h('b', {}, d.label), d.id === st.device.id ? h('small', { class: 'accent' }, t('this_device')) : h('small', {}, fmtDay(d.last_seen)),

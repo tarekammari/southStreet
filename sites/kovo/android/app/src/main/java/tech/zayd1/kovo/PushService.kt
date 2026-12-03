@@ -29,10 +29,10 @@ class PushService : FirebaseMessagingService() {
                 val ts = d["ts"]?.toLongOrNull() ?: 0L
                 // (A little slack: the phone's clock may be off by a bit.)
                 if (ts > 0 && System.currentTimeMillis() - ts > 90_000) return
-                Calls.ring(this, name, d["from"].orEmpty(), d["call"].orEmpty(), d["video"] == "1")
+                Calls.ring(this, name, (d["peer"] ?: d["from"]).orEmpty(), d["call"].orEmpty(), d["video"] == "1")
             }
             "call_end" -> Calls.stop(this, d["call"].orEmpty(), missedFrom = name)
-            "msg" -> if (!MainActivity.visible) message(this, name, d["from"].orEmpty())
+            "msg" -> if (!MainActivity.visible) message(this, name, (d["peer"] ?: d["from"]).orEmpty())
         }
     }
 

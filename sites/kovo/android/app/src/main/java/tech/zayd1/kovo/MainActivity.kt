@@ -75,10 +75,13 @@ class MainActivity : ComponentActivity() {
             userAgentString = "$userAgentString KovoAndroid/${BuildConfig.VERSION_NAME}"
         }
         web.addJavascriptInterface(Bridge(), "KovoAndroid")
+        web.setDownloadListener { url, _, _, _, _ -> openOutside(Uri.parse(url)) }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 val u = req.url
                 if (u.host != site.host) { openOutside(u); return true }
+                // The app update (an APK) is downloaded and installed by Android, outside the app.
+                if (u.path?.startsWith("/download/") == true) { openOutside(u); return true }
                 // Google does not allow its sign-in page inside apps: open it in the browser; it comes back
                 // to the app with a one-time link (kovo://auth?t=…).
                 if (u.path == "/auth/google") { openOutside(u.buildUpon().appendQueryParameter("app", "1").build()); return true }

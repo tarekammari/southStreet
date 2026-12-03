@@ -58,16 +58,19 @@ async function sendOne(tok, data, ttlSec) {
   if (r.ok) return true;
   const j = await r.json().catch(() => ({}));
   const code = j.error?.details?.find?.((d) => d.errorCode)?.errorCode || j.error?.status;
-  if (r.status === 404 || code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT') run('DELETE FROM push_tokens WHERE token = ?', tok);
-  else console.error(new Date().toISOString(), 'push', r.status, code || '');
+  // Forget a phone only when Firebase says the app is gone from it (not for a refused message).
+  if (r.status === 404 || code === 'UNREGISTERED') run('DELETE FROM push_tokens WHERE token = ?', tok);
+  else console.error(new Date().toISOString(), 'push', r.status, code || '', (j.error?.message || '').slice(0, 120));
   return false;
 }
 
 // data values must be strings. skipDevices: devices that already got it over their open connection.
 export function pushToUser(userId, data, { ttl = 3600, skipDevices = [] } = {}) {
   if (!pushReady()) return;
+  // Firebase refuses the whole message if a key is one of its own words (from, message_type, google.*, gcm.*).
+  const reserved = (k) => k === 'from' || k === 'message_type' || /^(google|gcm)/i.test(k);
+  const d = Object.fromEntries(Object.entries({ ...data, ts: String(now()) }).filter(([k]) => !reserved(k)).map(([k, v]) => [k, String(v ?? '')]));
   const rows = all('SELECT token, device_id FROM push_tokens WHERE user_id = ?', userId).filter((r) => !skipDevices.includes(r.device_id));
-  const d = Object.fromEntries(Object.entries({ ...data, ts: String(now()) }).map(([k, v]) => [k, String(v ?? '')]));
   for (const r of rows) sendOne(r.token, d, ttl).catch((e) => console.error(new Date().toISOString(), 'push', e.message));
 }
 

@@ -49,7 +49,7 @@ function loadFiles() {
   }
   const build = currentBuild = crypto.createHash('sha256').update(JSON.stringify(versions)).digest('base64url').slice(0, 10);
   // HTML pages and the service worker get the versioned asset URLs written in.
-  const withVersions = (s) => s.replace(/\/static\/([\w.-]+)(?=["'`])/g, (m, n) => (versions[n] ? `${m}?v=${versions[n]}` : m)).replaceAll('__BUILD__', build).replaceAll('__APP__', esc(config.appName));
+  const withVersions = (s) => s.replace(/\/static\/([\w.-]+)(?=["'`])/g, (m, n) => (versions[n] ? `${m}?v=${versions[n]}` : m)).replaceAll('__BUILD__', build).replaceAll('__VERSION__', VERSION).replaceAll('__APP__', esc(config.appName));
   for (const name of names.filter((n) => n.endsWith('.html'))) {
     const raw = Buffer.from(withVersions(fs.readFileSync(path.join(pub, name), 'utf8')));
     files.set('/' + name.replace(/\.html$/, ''), { raw, type: TYPES['.html'], etag: `"${build}"`, html: true, ...compress(raw, TYPES['.html']) });
@@ -61,6 +61,9 @@ function loadFiles() {
 }
 let currentBuild = '';
 const APK = path.join(config.dataDir, 'downloads', 'KOVO.apk');
+// KOVO's version (package.json) and the version of the Android app on offer (written next to it by build-release.sh).
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const apkVersion = () => { try { return fs.readFileSync(APK.replace(/\.apk$/, '.version'), 'utf8').trim().slice(0, 20); } catch { return ''; } };
 loadFiles();
 if (!config.production) {
   let t;
@@ -157,7 +160,7 @@ async function api(ctx, p) {
 
   if (p === '/api/me' && m === 'GET') {
     if (ctx.user && !ctx.user.kovo_number) ctx.user.kovo_number = assignNumber(ctx.user, countryOf(ctx.ip));
-    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin, build: currentBuild, android_apk: fs.existsSync(APK) };
+    return { user: meOut(ctx.user), terms_version: config.termsVersion, app: config.appName, google: !!config.googleClientId, email_login: mailReady(), dev_login: config.devLogin, build: currentBuild, version: VERSION, android_apk: fs.existsSync(APK), android_version: apkVersion() };
   }
   // Sign in with e-mail: a one-time link (15 min) is sent to the address. Same answer whether or not an account exists.
   if (p === '/api/login/email' && m === 'POST') {
